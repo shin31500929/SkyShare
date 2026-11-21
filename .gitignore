@@ -1,0 +1,12 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# iOS / React Native build artifacts
+ios/Pods/
+ios/build/
+DerivedData/
+
+# Environment files
+.env
+.env.*
