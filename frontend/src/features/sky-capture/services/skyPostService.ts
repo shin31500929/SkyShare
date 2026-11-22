@@ -41,6 +41,7 @@ export async function publishSkyCapture(params: {
     contentType,
   });
 
+  try {
   // 3. 投稿APIへメタデータと objectKey を送信（座標の1kmオフセットやDB保存はバックエンド側で実施）
   const postResponse = await fetch(`${apiBaseUrl}/posts`, {
     method: 'POST',
@@ -64,4 +65,16 @@ export async function publishSkyCapture(params: {
   }
 
   return (await postResponse.json()) as { postId: string };
+  } catch (error) {
+    await fetch(
+      `${apiBaseUrl}/uploads/${encodeURIComponent(presigned.objectKey)}`,
+      {
+        method: 'DELETE',
+        ...(authToken
+          ? { headers: { Authorization: 'Bearer ' + authToken } }
+          : {}),
+      }
+    ).catch(() => undefined);
+    throw error;
+  }
 }
