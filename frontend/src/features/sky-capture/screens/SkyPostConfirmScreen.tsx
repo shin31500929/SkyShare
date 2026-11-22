@@ -12,8 +12,10 @@ import {
 } from 'react-native';
 import { useSkyPostUpload } from '../hooks/useSkyPostUpload';
 
-interface SkyPostConfirmScreenProps {
+export interface SkyPostConfirmScreenProps {
   photoUri: string;
+  latitude?: number;
+  longitude?: number;
   apiBaseUrl: string;
   authToken?: string;
   onPostSuccess?: (postId: string) => void;
@@ -22,6 +24,8 @@ interface SkyPostConfirmScreenProps {
 
 export function SkyPostConfirmScreen({
   photoUri,
+  latitude,
+  longitude,
   apiBaseUrl,
   authToken,
   onPostSuccess,
@@ -39,8 +43,9 @@ export function SkyPostConfirmScreen({
 
     const created = await submitSkyPost({
       photoUri,
+      latitude,
+      longitude,
       capturedAt: new Date().toISOString(),
-      // 位置情報や空のHEXカラーがある場合はここで渡します
     });
 
     if (created) {
@@ -71,7 +76,11 @@ export function SkyPostConfirmScreen({
         ) : null}
 
         <Pressable
-          style={[styles.button, styles.primaryButton, isSubmitting && styles.disabledButton]}
+          style={[
+            styles.button,
+            styles.primaryButton,
+            isSubmitting && styles.disabledButton,
+          ]}
           onPress={handlePressPost}
           disabled={isSubmitting}
         >
