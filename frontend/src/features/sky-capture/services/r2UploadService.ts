@@ -11,6 +11,15 @@ export interface RequestPresignedUrlParams {
   fileExtension: string;
 }
 
+export type UploadImageParams = {
+  fileUri: string;
+  contentType?: string;
+  fileExtension?: string;
+  getPresignedUrl: (
+    params: RequestPresignedUrlParams
+  ) => Promise<PresignedUploadResponse>;
+};
+
 /**
  * バックエンドAPIから署名付きURLを取得する
  * ※ エンドポイントURL・認証方式・レスポンス形式はバックエンド実装に合わせて変更してください
@@ -53,7 +62,6 @@ export async function uploadImageToR2WithPresignedUrl(params: {
     throw new Error('アップロード対象の画像URIが空です。');
   }
 
-  // iOSのローカルファイルURIからBlobを生成
   const fileResponse = await fetch(photoUri);
   if (!fileResponse.ok) {
     throw new Error('ローカル画像ファイルの読み込みに失敗しました。');
@@ -75,4 +83,27 @@ export async function uploadImageToR2WithPresignedUrl(params: {
       `Cloudflare R2へのアップロードに失敗しました (status: ${uploadResponse.status}) ${responseBody}`
     );
   }
+}
+
+/**
+ * Presigned URL取得からR2へのPUTアップロードまでを一括実行し、objectKeyを返す
+ */
+export async function uploadImageToR2({
+  fileUri,
+  contentType = 'image/jpeg',
+  fileExtension = 'jpg',
+  getPresignedUrl,
+}: UploadImageParams): Promise<string> {
+  const { uploadUrl, objectKey } = await getPresignedUrl({
+    contentType,
+    fileExtension,
+  });
+
+  await uploadImageToR2WithPresignedUrl({
+    photoUri: fileUri,
+    uploadUrl,
+    contentType,
+  });
+
+  return objectKey;
 }
