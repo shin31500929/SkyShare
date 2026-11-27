@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"context"
 	"net/http"//HTTPステータスコードを利用する
 
 	"github.com/gin-gonic/gin"//HTPサーバー・リクエスト処理
