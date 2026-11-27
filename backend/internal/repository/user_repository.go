@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skyshare/internal/model"
+	"skyshare/internal/domain"
 )
 
 var ErrUsernameAlreadyExists = errors.New("username already exists")
@@ -71,7 +72,7 @@ func (r *UserRepository) Create(
 		if errors.As(err, &pgErr) {
 			if pgErr.Code == "23505" &&//一意性制約違反
 				pgErr.ConstraintName == "idx_users_username_lower" {//違反した制約の名前を確認
-				return fmt.Errorf("%w: %w", ErrUsernameAlreadyExists, err)
+				return fmt.Errorf("%w: %w", domain.ErrUsernameAlreadyExists, err)
 			}
 		}
 
@@ -121,7 +122,7 @@ func (r *UserRepository) FindByID(
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			//pgx.ErrNoRowsは検索結果が0件だったことを表すエラー
-			return nil, fmt.Errorf("User notfound: %w", err)
+			return nil, fmt.Errorf("%w: %w", domain.ErrUserNotFound, err,)
 		}
 
 		return nil, fmt.Errorf("failed to find user: %w", err)
