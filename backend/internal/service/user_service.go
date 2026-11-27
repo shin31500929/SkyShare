@@ -1,28 +1,26 @@
 package service
 
 import (
-	"context"//処理の制御
-	"errors"//エラー処理
-	"fmt"//文字列・エラー生成
+	"context" //処理の制御
+	"fmt"     //文字列・エラー生成
 	"regexp"  //正規表現による入力チェック
 	"strings" //文字列の操作
+	"unicode/utf8"
 
 	"skyshare/internal/model"
-	"skyshare/internal/repository"
 )
 
-var ErrInvalidInput = errors.New("invalid user input")//入力値が不正だった場合に使用する独自エラー
-var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_]{3,30}$`)//ユーザー名の形式を検証するための正規表現
+var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_]{3,30}$`) //ユーザー名の形式を検証するための正規表現
 
 //UserService構造体
 
 // Repositoryにdb操作を依頼する
 type UserService struct {
-	userRepo *repository.UserRepository
+	userRepo UserRepository
 }
 
 // UserServiceを生成する関数
-func NewUserService(userRepo *repository.UserRepository) *UserService {
+func NewUserService(userRepo UserRepository) *UserService {
 	return &UserService{
 		userRepo: userRepo,
 	}
@@ -32,6 +30,10 @@ func NewUserService(userRepo *repository.UserRepository) *UserService {
 func (s *UserService) CreateUser(ctx context.Context, user *model.User) error {
 	//ctx：処理の期限やキャンセル情報
 	//user：登録したいユーザー情報
+
+	if user == nil {
+		return fmt.Errorf("%w: user is required", ErrInvalidInput)
+	}
 
 	//TrimSpaceで前後の空白を削除
 	user.Username = strings.TrimSpace(user.Username)
@@ -49,12 +51,12 @@ func (s *UserService) CreateUser(ctx context.Context, user *model.User) error {
 	}
 
 	//表示名の文字数を確認
-	if len([]rune(user.DisplayName)) > 50 {//len：バイト数　rune：文字数
+	if utf8.RuneCountInString(user.DisplayName) > 50 {
 		return fmt.Errorf("%w: display name must be 50 characters or less", ErrInvalidInput)
 	}
 
 	//自己紹介の文字数を確認
-	if len([]rune(user.Bio)) > 500 {
+	if utf8.RuneCountInString(user.Bio) > 500 {
 		return fmt.Errorf("%w: bio must be 500 characters or less", ErrInvalidInput)
 	}
 
@@ -68,6 +70,10 @@ func (s *UserService) CreateUser(ctx context.Context, user *model.User) error {
 
 // ユーザーIDを指定してユーザー情報を返す
 func (s *UserService) GetUser(ctx context.Context, id string) (*model.User, error) {
+	if strings.TrimSpace(id) == "" {
+		return nil, fmt.Errorf("%w: user ID is required", ErrInvalidInput)
+	}
+
 	user, err := s.userRepo.FindByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("could not get user: %w", err)

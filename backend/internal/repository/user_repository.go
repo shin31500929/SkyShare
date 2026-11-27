@@ -6,15 +6,16 @@ import (
 	"fmt"
 
 	/*
-	pgx:PostgreSQL関連の機能・エラー
-	pgconn:PostgreSQLから返されるエラー情報
-	pgxpool:PostgreSQLのコネクションプール
-	model:User構造体を利用する
+		pgx:PostgreSQL関連の機能・エラー
+		pgconn:PostgreSQLから返されるエラー情報
+		pgxpool:PostgreSQLのコネクションプール
+		model:User構造体を利用する
 	*/
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"skyshare/internal/domain"
 	"skyshare/internal/model"
 )
 
@@ -53,8 +54,8 @@ func (r *UserRepository) Create(
 
 	//SQLを実行して1行分の結果を取得するメソッド
 	err := r.db.QueryRow(
-		ctx,//処理の制御情報
-		query,//実行するSQL
+		ctx,   //処理の制御情報
+		query, //実行するSQL
 		user.Username,
 		user.DisplayName,
 		nullableString(user.Bio),
@@ -69,9 +70,9 @@ func (r *UserRepository) Create(
 		var pgErr *pgconn.PgError
 
 		if errors.As(err, &pgErr) {
-			if pgErr.Code == "23505" &&//一意性制約違反
-				pgErr.ConstraintName == "idx_users_username_lower" {//違反した制約の名前を確認
-				return fmt.Errorf("%w: %w", ErrUsernameAlreadyExists, err)
+			if pgErr.Code == "23505" && //一意性制約違反
+				pgErr.ConstraintName == "idx_users_username_lower" { //違反した制約の名前を確認
+				return fmt.Errorf("%w: %w", domain.ErrUsernameAlreadyExists, err)
 			}
 		}
 
@@ -121,7 +122,7 @@ func (r *UserRepository) FindByID(
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			//pgx.ErrNoRowsは検索結果が0件だったことを表すエラー
-			return nil, fmt.Errorf("User notfound: %w", err)
+			return nil, fmt.Errorf("%w: %w", domain.ErrUserNotFound, err)
 		}
 
 		return nil, fmt.Errorf("failed to find user: %w", err)
