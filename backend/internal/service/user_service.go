@@ -1,15 +1,16 @@
 package service
 
 import (
-	"context"//処理の制御
-	"fmt"//文字列・エラー生成
+	"context" //処理の制御
+	"fmt"     //文字列・エラー生成
 	"regexp"  //正規表現による入力チェック
-	"unicode/utf8" //文字列の操作
+	"strings" //文字列の操作
+	"unicode/utf8"
 
 	"skyshare/internal/model"
 )
 
-var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_]{3,30}$`)//ユーザー名の形式を検証するための正規表現
+var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_]{3,30}$`) //ユーザー名の形式を検証するための正規表現
 
 //UserService構造体
 
@@ -69,10 +70,10 @@ func (s *UserService) CreateUser(ctx context.Context, user *model.User) error {
 
 // ユーザーIDを指定してユーザー情報を返す
 func (s *UserService) GetUser(ctx context.Context, id string) (*model.User, error) {
-	if string.TrimSpace(id) == "" {
-		return nil, fmt.Errorf("%w: user ID is required" , ErrInvalidInput,)
+	if strings.TrimSpace(id) == "" {
+		return nil, fmt.Errorf("%w: user ID is required", ErrInvalidInput)
 	}
-	
+
 	user, err := s.userRepo.FindByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("could not get user: %w", err)

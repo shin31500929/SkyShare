@@ -1,30 +1,30 @@
 package handler
 
 import (
-	"errors"
 	"context"
-	"net/http"//HTTPステータスコードを利用する
+	"errors"
+	"net/http" //HTTPステータスコードを利用する
 
-	"github.com/gin-gonic/gin"//HTPサーバー・リクエスト処理
-	"github.com/google/uuid"//UUID形式を検証する
+	"github.com/gin-gonic/gin" //HTPサーバー・リクエスト処理
+	"github.com/google/uuid"   //UUID形式を検証する
 
 	"skyshare/internal/handler/dto"
 	"skyshare/internal/model"
 	"skyshare/internal/service"
 )
 
-//UserServiceインターフェース
+// UserServiceインターフェース
 type UserService interface {
 	CreateUser(ctx context.Context, user *model.User) error
 	GetUser(ctx context.Context, id string) (*model.User, error)
 }
 
-//UserHandler構造体
+// UserHandler構造体
 type UserHandler struct {
 	userService UserService
 }
 
-//UserHandlerを生成する
+// UserHandlerを生成する
 func NewUserHandler(userService UserService) *UserHandler {
 	return &UserHandler{
 		userService: userService,
@@ -48,37 +48,37 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 		return
 	}
 
-	user := &nodel.User{
-		Username:		req.Username,
-		DisplayName:	req.DisplayName,
-		Bio:			req.Bio,
-		AvatarKey:		req.AvatarKey,
+	user := &model.User{
+		Username:    req.Username,
+		DisplayName: req.DisplayName,
+		Bio:         req.Bio,
+		AvatarKey:   req.AvatarKey,
 	}
 
 	//Serviceにユーザー登録を依頼する
 	err := h.userService.CreateUser(c.Request.Context(), user)
-		//エラーの種類に応じてHTTPステータスコードを返す
-		if err != nil{
-			switch {
-				case errors.Is(err, service.ErrInvalidInput):
-					c.JSON(http.StatusBadRequest, gin.H{
-						"error": err.Error(),
-					})
+	//エラーの種類に応じてHTTPステータスコードを返す
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrInvalidInput):
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": err.Error(),
+			})
 
-				case errors.Is(err, service.ErrUsernameAlreadyExists):
-					c.JSON(http.StatusConflict, gin.H{
-						"error": "username already exists",
-					})
+		case errors.Is(err, service.ErrUsernameAlreadyExists):
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "username already exists",
+			})
 
-				default:
-					c.JSON(http.StatusInternalServerError, gin.H{
-						"error": "internal server error",
-					})
-			}
-			return
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": "internal server error",
+			})
 		}
+		return
+	}
 
-		c.JSON(http.StatusCreated, toUserResponse(user))
+	c.JSON(http.StatusCreated, toUserResponse(user))
 }
 
 func (h *UserHandler) GetUser(c *gin.Context) {
@@ -92,7 +92,7 @@ func (h *UserHandler) GetUser(c *gin.Context) {
 	}
 
 	user, err := h.userService.GetUser(c.Request.Context(), id)
-	if err != nil{
+	if err != nil {
 		//エラーの種類に応じてHTTPステータスコードを返す
 		switch {
 		case errors.Is(err, service.ErrUserNotFound):
@@ -117,13 +117,13 @@ func (h *UserHandler) GetUser(c *gin.Context) {
 }
 
 func toUserResponse(user *model.User) dto.UserResponse {
-	return dto.UserREsponse{
-		ID:				user.ID,
-		Username:		user.Username,
-		DisplayName:	user.DisplayName,
-		Bio:			user.Bio,
-		AvatarKey:		user.AvatarKey,
-		CreatedAt:		user.CreatedAt,
-		UpdatedAt:		user.UpdatedAt,
+	return dto.UserResponse{
+		ID:          user.ID,
+		Username:    user.Username,
+		DisplayName: user.DisplayName,
+		Bio:         user.Bio,
+		AvatarKey:   user.AvatarKey,
+		CreatedAt:   user.CreatedAt,
+		UpdatedAt:   user.UpdatedAt,
 	}
 }
