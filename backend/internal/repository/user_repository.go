@@ -19,8 +19,6 @@ import (
 	"skyshare/internal/model"
 )
 
-var ErrUsernameAlreadyExists = errors.New("username already exists")
-
 // UserRepositoryの構造体
 type UserRepository struct {
 	db *pgxpool.Pool //プール保持のフィールド

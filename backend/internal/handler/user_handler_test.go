@@ -1,0 +1,395 @@
+package handler
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"skyshare/internal/handler/dto"
+	"skyshare/internal/model"
+	"skyshare/internal/service"
+)
+
+// テスト用のUserService
+type fakeUserService struct {
+	createCalled bool
+	getCalled    bool
+
+	createdUser *model.User
+	requestedID string
+
+	createErr error
+	getErr    error
+	getUser   *model.User
+}
+
+// CreateUserのモック
+func (f *fakeUserService) CreateUser(
+	ctx context.Context,
+	user *model.User,
+) error {
+	f.createCalled = true
+	f.createdUser = user
+	return f.createErr
+}
+
+// GetUserのモック
+func (f *fakeUserService) GetUser(
+	ctx context.Context,
+	id string,
+) (*model.User, error) {
+	f.getCalled = true
+	f.requestedID = id
+	return f.getUser, f.getErr
+}
+
+// テスト用のRouterを生成
+func setupTestRouter(userService UserService) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+
+	handler := NewUserHandler(userService)
+
+	router.POST("/users", handler.CreateUser)
+	router.GET("/users/:id", handler.GetUser)
+
+	return router
+}
+
+// POST /users のテスト
+func TestCreateUserHandler(t *testing.T) {
+	tests := []struct {
+		name              string
+		requestBody       string
+		serviceErr        error
+		wantStatus        int
+		wantError         string
+		wantServiceCalled bool
+	}{
+		{
+			name: "正常なユーザー登録",
+			requestBody: `{
+				"username": "test_user",
+				"display_name": "Test User",
+				"bio": "Hello",
+				"avatar_key": "avatar/test.png"
+			}`,
+			wantStatus:        http.StatusCreated,
+			wantServiceCalled: true,
+		},
+		{
+			name:              "不正なJSON",
+			requestBody:       `{"username":`,
+			wantStatus:        http.StatusBadRequest,
+			wantError:         "invalid request body",
+			wantServiceCalled: false,
+		},
+		{
+			name: "入力値が不正",
+			requestBody: `{
+				"username": "ab",
+				"display_name": "Test User"
+			}`,
+			serviceErr:        service.ErrInvalidInput,
+			wantStatus:        http.StatusBadRequest,
+			wantError:         service.ErrInvalidInput.Error(),
+			wantServiceCalled: true,
+		},
+		{
+			name: "Usernameが重複",
+			requestBody: `{
+				"username": "test_user",
+				"display_name": "Test User"
+			}`,
+			serviceErr:        service.ErrUsernameAlreadyExists,
+			wantStatus:        http.StatusConflict,
+			wantError:         "username already exists",
+			wantServiceCalled: true,
+		},
+		{
+			name: "内部エラー",
+			requestBody: `{
+				"username": "test_user",
+				"display_name": "Test User"
+			}`,
+			serviceErr:        context.DeadlineExceeded,
+			wantStatus:        http.StatusInternalServerError,
+			wantError:         "internal server error",
+			wantServiceCalled: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockService := &fakeUserService{
+				createErr: tt.serviceErr,
+			}
+
+			router := setupTestRouter(mockService)
+
+			req := httptest.NewRequest(
+				http.MethodPost,
+				"/users",
+				strings.NewReader(tt.requestBody),
+			)
+			req.Header.Set("Content-Type", "application/json")
+
+			recorder := httptest.NewRecorder()
+
+			router.ServeHTTP(recorder, req)
+
+			// HTTPステータスコードの確認
+			if recorder.Code != tt.wantStatus {
+				t.Fatalf(
+					"status = %d, want %d",
+					recorder.Code,
+					tt.wantStatus,
+				)
+			}
+
+			// Serviceが呼び出されたか確認
+			if mockService.createCalled != tt.wantServiceCalled {
+				t.Errorf(
+					"CreateUser called = %v, want %v",
+					mockService.createCalled,
+					tt.wantServiceCalled,
+				)
+			}
+
+			// エラーレスポンスの確認
+			if tt.wantError != "" {
+				var response map[string]string
+
+				if err := json.Unmarshal(
+					recorder.Body.Bytes(),
+					&response,
+				); err != nil {
+					t.Fatalf("failed to decode response: %v", err)
+				}
+
+				if response["error"] != tt.wantError {
+					t.Errorf(
+						"error = %q, want %q",
+						response["error"],
+						tt.wantError,
+					)
+				}
+
+				return
+			}
+
+			// 正常レスポンスの確認
+			var response dto.UserResponse
+
+			if err := json.Unmarshal(
+				recorder.Body.Bytes(),
+				&response,
+			); err != nil {
+				t.Fatalf("failed to decode response: %v", err)
+			}
+
+			if response.Username != "test_user" {
+				t.Errorf(
+					"Username = %q, want %q",
+					response.Username,
+					"test_user",
+				)
+			}
+
+			if response.DisplayName != "Test User" {
+				t.Errorf(
+					"DisplayName = %q, want %q",
+					response.DisplayName,
+					"Test User",
+				)
+			}
+
+			if mockService.createdUser == nil {
+				t.Fatal("Service did not receive a user")
+			}
+
+			if mockService.createdUser.AvatarKey != "avatar/test.png" {
+				t.Errorf(
+					"AvatarKey = %q, want %q",
+					mockService.createdUser.AvatarKey,
+					"avatar/test.png",
+				)
+			}
+		})
+	}
+}
+
+// GET /users/:id のテスト
+func TestGetUserHandler(t *testing.T) {
+	const validID = "550e8400-e29b-41d4-a716-446655440000"
+
+	expectedUser := &model.User{
+		ID:          validID,
+		Username:    "test_user",
+		DisplayName: "Test User",
+		Bio:         "Hello",
+		AvatarKey:   "avatar/test.png",
+		CreatedAt:   time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		UpdatedAt:   time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+	}
+
+	tests := []struct {
+		name              string
+		id                string
+		serviceErr        error
+		serviceUser       *model.User
+		wantStatus        int
+		wantError         string
+		wantServiceCalled bool
+	}{
+		{
+			name:              "正常なユーザー取得",
+			id:                validID,
+			serviceUser:       expectedUser,
+			wantStatus:        http.StatusOK,
+			wantServiceCalled: true,
+		},
+		{
+			name:              "不正なUUID",
+			id:                "invalid-uuid",
+			wantStatus:        http.StatusBadRequest,
+			wantError:         "invalid user ID",
+			wantServiceCalled: false,
+		},
+		{
+			name:              "ユーザーが存在しない",
+			id:                validID,
+			serviceErr:        service.ErrUserNotFound,
+			wantStatus:        http.StatusNotFound,
+			wantError:         "user not found",
+			wantServiceCalled: true,
+		},
+		{
+			name:              "入力値が不正",
+			id:                validID,
+			serviceErr:        service.ErrInvalidInput,
+			wantStatus:        http.StatusBadRequest,
+			wantError:         service.ErrInvalidInput.Error(),
+			wantServiceCalled: true,
+		},
+		{
+			name:              "内部エラー",
+			id:                validID,
+			serviceErr:        context.DeadlineExceeded,
+			wantStatus:        http.StatusInternalServerError,
+			wantError:         "internal server error",
+			wantServiceCalled: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockService := &fakeUserService{
+				getUser: tt.serviceUser,
+				getErr:  tt.serviceErr,
+			}
+
+			router := setupTestRouter(mockService)
+
+			req := httptest.NewRequest(
+				http.MethodGet,
+				"/users/"+tt.id,
+				bytes.NewReader(nil),
+			)
+
+			recorder := httptest.NewRecorder()
+
+			router.ServeHTTP(recorder, req)
+
+			// HTTPステータスコードの確認
+			if recorder.Code != tt.wantStatus {
+				t.Fatalf(
+					"status = %d, want %d",
+					recorder.Code,
+					tt.wantStatus,
+				)
+			}
+
+			// Serviceが呼び出されたか確認
+			if mockService.getCalled != tt.wantServiceCalled {
+				t.Errorf(
+					"GetUser called = %v, want %v",
+					mockService.getCalled,
+					tt.wantServiceCalled,
+				)
+			}
+
+			// エラーレスポンスの確認
+			if tt.wantError != "" {
+				var response map[string]string
+
+				if err := json.Unmarshal(
+					recorder.Body.Bytes(),
+					&response,
+				); err != nil {
+					t.Fatalf("failed to decode response: %v", err)
+				}
+
+				if response["error"] != tt.wantError {
+					t.Errorf(
+						"error = %q, want %q",
+						response["error"],
+						tt.wantError,
+					)
+				}
+
+				return
+			}
+
+			// 正常レスポンスの確認
+			var response dto.UserResponse
+
+			if err := json.Unmarshal(
+				recorder.Body.Bytes(),
+				&response,
+			); err != nil {
+				t.Fatalf("failed to decode response: %v", err)
+			}
+
+			if response.ID != validID {
+				t.Errorf(
+					"ID = %q, want %q",
+					response.ID,
+					validID,
+				)
+			}
+
+			if response.Username != "test_user" {
+				t.Errorf(
+					"Username = %q, want %q",
+					response.Username,
+					"test_user",
+				)
+			}
+
+			if response.DisplayName != "Test User" {
+				t.Errorf(
+					"DisplayName = %q, want %q",
+					response.DisplayName,
+					"Test User",
+				)
+			}
+
+			if mockService.requestedID != validID {
+				t.Errorf(
+					"requested ID = %q, want %q",
+					mockService.requestedID,
+					validID,
+				)
+			}
+		})
+	}
+}
