@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/joho/godotenv"
+	"github.com/joho/godotenv"//.envファイルを読み込む
 
 	"skyshare/internal/database"
 	"skyshare/internal/handler"
@@ -18,6 +18,7 @@ import (
 func main() {
 	// .envを読み込む
 	if err := godotenv.Load(); err != nil {
+		 //os側で環境変数がすでに設定されている場合、.envがなくても動作する可能性がある
 		log.Printf("Warning: .env file could not be loaded: %v", err)
 	}
 
@@ -26,7 +27,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Database initialization failed: %v", err)
 	}
-	defer pool.Close()
+	defer pool.Close()//関数が終了するとき、コネクションプールを閉じてDB接続を開放する
 
 	log.Println("PostgreSQL connected successfully")
 
@@ -40,16 +41,18 @@ func main() {
 	userHandler := handler.NewUserHandler(userService)
 
 	// Gin
-	router := gin.Default()
+	router := gin.Default()//Ginの初期化
 
 	// Health check
 	router.GET("/health", func(c *gin.Context) {
+		//3秒のタイムアウトを設定
 		ctx, cancel := context.WithTimeout(
 			c.Request.Context(),
 			3*time.Second,
 		)
 		defer cancel()
 
+		//DB接続状態
 		if err := pool.Ping(ctx); err != nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{
 				"service":  "skyshare-api",
