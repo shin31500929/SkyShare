@@ -1,51 +1,41 @@
 package database
 
 import (
-	"context"//処理のキャンセル・時間制限
-	"fmt"//エラーメッセージの生成
-	"os"//環境変数の取得
-	"time"//時間の指定
+	"context"
+	"fmt"
+	"os"
+	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"//PostgreSQLの接続プール管理
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func Connect() (*pgxpool.Pool, error) {
-	//環境変数の取得
-	dsn := os.Getenv("DATABASE_URL")
-
-	if dsn == "" {
+// NewPool creates a PostgreSQL connection pool.
+func NewPool(ctx context.Context) (*pgxpool.Pool, error) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
 		return nil, fmt.Errorf("DATABASE_URL is not set")
 	}
 
-	//接続設定の解析
-	config, err := pgxpool.ParseConfig(dsn)
+	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse database config: %w", err)
+		return nil, fmt.Errorf("failed to parse database URL: %w", err)
 	}
 
-	//接続プールの設定
-	config.MaxConns = 10//最大10接続
-	config.MinConns = 2//最低2接続
+	config.MaxConns = 10
+	config.MinConns = 2
 
-	//タイムアウトの設定
-	ctx, cancel := context.WithTimeout(//処理に5秒の制限時間を設定
-		context.Background(),
-		5*time.Second,
-	)
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create database pool: %w", err)
+	}
+
+	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	//接続プールの生成
-	db, err := pgxpool.NewWithConfig(ctx, config)
-	if err != nil {
-		return nil, fmt.Errorf("failed to connect database: %w", err)
+	if err := pool.Ping(pingCtx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
-	//DBとの通信確認
-	if err := db.Ping(ctx); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("failed to ping database: %w", err)
-	}
-
-	//接続プールを返す
-	return db, nil//nilはエラーがないことを示す
+	return pool, nil
 }
