@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"log"
+	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -42,17 +44,25 @@ func main() {
 
 	// Health check
 	router.GET("/health", func(c *gin.Context) {
-		if err := pool.Ping(c.Request.Context()); err != nil {
-			c.JSON(503, gin.H{
-				"service": "skyshare-api",
-				"status":  "unavailable",
+		ctx, cancel := context.WithTimeout(
+			c.Request.Context(),
+			3*time.Second,
+		)
+		defer cancel()
+
+		if err := pool.Ping(ctx); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{
+				"service":  "skyshare-api",
+				"status":   "unavailable",
+				"database": "disconnected",
 			})
 			return
 		}
 
-		c.JSON(200, gin.H{
-			"service": "skyshare-api",
-			"status":  "ok",
+		c.JSON(http.StatusOK, gin.H{
+			"service":  "skyshare-api",
+			"status":   "ok",
+			"database": "connected",
 		})
 	})
 
