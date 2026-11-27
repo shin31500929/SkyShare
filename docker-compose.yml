@@ -18,5 +18,25 @@ services:
       timeout: 5s
       retries: 5
 
+  db-test:
+    image: postgres:17
+    container_name: skyshare-test-db
+    profiles:
+      - test
+    environment:
+      POSTGRES_USER: skyshare_test
+      POSTGRES_PASSWORD: skyshare_test_password
+      POSTGRES_DB: skyshare_test
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_test_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skyshare_test -d skyshare_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
 volumes:
   postgres_data:
+  postgres_test_data:
