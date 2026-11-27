@@ -1,0 +1,136 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"skyshare/internal/model"
+)
+
+var ErrUsernameAlreadyExists = errors.New("username already exists")
+
+// UserRepositoryの構造体
+type UserRepository struct {
+	db *pgxpool.Pool //プール保持のフィールド
+}
+
+// NewUserRepository
+func NewUserRepository(db *pgxpool.Pool) *UserRepository {
+	return &UserRepository{
+		db: db,
+	}
+}
+
+// ユーザーを作成
+func (r *UserRepository) Create(
+	ctx context.Context,
+	user *model.User,
+) error {
+	query := `
+		INSERT INTO users (
+			username,
+			display_name,
+			bio,
+			avatar_key
+		)
+		VALUES ($1, $2, $3, $4)
+		RETURNING
+			id::text,
+			created_at,
+			updated_at
+	`
+
+	//SQLを実行して1行分の結果を取得するメソッド
+	err := r.db.QueryRow(
+		ctx,
+		query,
+		user.Username,
+		user.DisplayName,
+		nullableString(user.Bio),
+		user.AvatarKey,
+	).Scan(
+		&user.ID,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	)
+
+	if err != nil {
+		var pgErr *pgconn.PgError
+
+		if errors.As(err, &pgErr) {
+			if pgErr.Code == "23505" &&
+				pgErr.ConstraintName == "idx_users_username_lower" {
+				return fmt.Errorf("%w: %w", ErrUsernameAlreadyExists, err)
+			}
+		}
+
+		return fmt.Errorf("failed to create user: %w", err)
+	}
+
+	return nil
+}
+
+// IDからユーザーを取得
+func (r *UserRepository) FindByID(
+	ctx context.Context,
+	id string,
+) (*model.User, error) {
+	query := `
+		SELECT
+			id::text,
+			username,
+			display_name,
+			COALESCE(bio, ''),
+			COALESCE(avatar_key, ''),
+			created_at,
+			updated_at
+		FROM users
+		WHERE id = $1
+	`
+
+	//dbから取得した情報を格納するためのUser構造体を作成
+	user := &model.User{}
+
+	//取得したデータをUser構造体に格納
+	err := r.db.QueryRow(
+		ctx,
+		query,
+		id,
+	).Scan(
+		&user.ID,
+		&user.Username,
+		&user.DisplayName,
+		&user.Bio,
+		&user.AvatarKey,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	)
+
+	//エラー処理
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			/*pgx.ErrNoRowsは検索結果が0件だったことを表すエラー
+			errors.Is()はエラーが特定のエラーに該当するか判断する関数*/
+			return nil, fmt.Errorf("User notfound: %w", err)
+		}
+
+		return nil, fmt.Errorf("failed to find user: %w", err)
+	}
+
+	//成功した際、User構造体を返す
+	return user, nil
+}
+
+// 空文字の場合はNULLを返す
+func nullableString(value string) interface{} {
+	if value == "" {
+		return nil
+	}
+
+	return value
+}
