@@ -3,26 +3,27 @@ package repository
 import (
 	"context"
 	"errors"
-	"fmt"
+	"fmt"//エラーのラップ
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"//PostgreSQLの操作・トランザクション
+	"github.com/jackc/pgx/v5/pgtype"//PostgreSQLの方の取り扱い
+	"github.com/jackc/pgx/v5/pgxpool"//DB接続プール
 
-	"skyshare/internal/domain"
+	"skyshare/internal/domain"//アプリケーション固有のエラー定義
 )
 
 type RefreshTokenRepository struct {
 	db *pgxpool.Pool
 }
 
+//Repositoryを生成するコンストラクタ
 func NewRefreshTokenRepository(db *pgxpool.Pool) *RefreshTokenRepository {
 	return &RefreshTokenRepository{db: db}
 }
 
-// Create stores a new refresh token hash.
+//新しいRefreshTokenの情報をDBに保持
 func (r *RefreshTokenRepository) Create(
 	ctx context.Context,
 	id string,
@@ -52,6 +53,7 @@ func (r *RefreshTokenRepository) Create(
 		expiresAt,
 	)
 
+	//DBへの保存に失敗した場合、エラーを返す
 	if err != nil {
 		return fmt.Errorf("failed to create refresh token: %w", err)
 	}
@@ -59,7 +61,7 @@ func (r *RefreshTokenRepository) Create(
 	return nil
 }
 
-// Rotate atomically replaces an existing refresh token.
+//古いRefreshTokenを新しいRefreshTokenに交換
 func (r *RefreshTokenRepository) Rotate(
 	ctx context.Context,
 	oldHash []byte,
@@ -67,18 +69,21 @@ func (r *RefreshTokenRepository) Rotate(
 	newHash []byte,
 	newExpiresAt time.Time,
 ) (string, error) {
+
+	//トランザクションを開始
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return "", fmt.Errorf("failed to begin transaction: %w", err)
 	}
+	//トランザクションが終了したら、ロールバックする
 	defer tx.Rollback(ctx)
 
 	var (
-		oldID    string
+		oldID    string				//古いトークンのID
 		userID   string
 		familyID string
 		expires  time.Time
-		revoked  pgtype.Timestamptz
+		revoked  pgtype.Timestamptz	//失効時刻
 	)
 
 	query := `
@@ -93,6 +98,7 @@ func (r *RefreshTokenRepository) Rotate(
 		FOR UPDATE
 	`
 
+	//検索結果から1行を取得するためのメソッド
 	err = tx.QueryRow(ctx, query, oldHash).Scan(
 		&oldID,
 		&userID,
@@ -101,29 +107,41 @@ func (r *RefreshTokenRepository) Rotate(
 		&revoked,
 	)
 
+	//DBに該当するRefeshTokenが0件だった場合、エラーを返す
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", domain.ErrRefreshTokenNotFound
 	}
+
+	//その他のエラー
 	if err != nil {
 		return "", fmt.Errorf("failed to find refresh token: %w", err)
 	}
 
-	// A revoked token was reused.
-	// Revoke every token in the same family.
+
+	//RefreshTokenの再利用検知
+	//失効済みか確認（true：失効済み, False：有効）
 	if revoked.Valid {
+
+		//Family全体を失効
 		if err := revokeTokenFamily(ctx, tx, familyID); err != nil {
 			return "", err
 		}
 
+		//Family全体を失効させる変更をDBに確定させるため、トランザクションをコミットする
 		if err := tx.Commit(ctx); err != nil {
 			return "", fmt.Errorf("failed to commit token reuse revocation: %w", err)
 		}
 
+		//RefreshTokenが再利用されたことを呼び出し元に知らせる
 		return "", domain.ErrRefreshTokenReuse
 	}
 
-	// Expired tokens cannot be rotated.
+	//RefreshTokenの有効期限を確認
+
+	//有効期限が切れていた場合
 	if !expires.After(time.Now()) {
+
+		//Family全体を失効させる
 		if err := revokeTokenFamily(ctx, tx, familyID); err != nil {
 			return "", err
 		}
@@ -135,13 +153,15 @@ func (r *RefreshTokenRepository) Rotate(
 		return "", domain.ErrRefreshTokenExpired
 	}
 
-	newTokenID, err := uuid.Parse(newID)
+	//有効期限が切れていなかった場合
+
+	//UUIDを検証
+	newTokenID, err := uuid.Parse(newID)//uuid.Parse()は文字列をUUID型に変換
 	if err != nil {
 		return "", fmt.Errorf("invalid new token ID: %w", err)
 	}
 
-	// Insert the replacement token first because the old token
-	// references it through replaced_by_token_id.
+	//新しいRefreshTokenをDBに登録
 	_, err = tx.Exec(ctx, `
 		INSERT INTO refresh_tokens (
 			id,
@@ -162,6 +182,7 @@ func (r *RefreshTokenRepository) Rotate(
 		return "", fmt.Errorf("failed to insert replacement token: %w", err)
 	}
 
+	//古いRefreshTokenを失効させる
 	tag, err := tx.Exec(ctx, `
 		UPDATE refresh_tokens
 		SET
@@ -177,10 +198,12 @@ func (r *RefreshTokenRepository) Rotate(
 		return "", fmt.Errorf("failed to revoke old token: %w", err)
 	}
 
+	//SQLによって更新された行数を返す：期待は1行
 	if tag.RowsAffected() != 1 {
 		return "", errors.New("refresh token rotation conflict")
 	}
 
+	//トランザクションをコミットする
 	if err := tx.Commit(ctx); err != nil {
 		return "", fmt.Errorf("failed to commit token rotation: %w", err)
 	}
@@ -188,6 +211,7 @@ func (r *RefreshTokenRepository) Rotate(
 	return userID, nil
 }
 
+//指定したFamilyい属するRepositoryTokenをすべて失効させる
 func revokeTokenFamily(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -206,7 +230,7 @@ func revokeTokenFamily(
 	return nil
 }
 
-// Revoke revokes every token belonging to the token's family.
+//ログアウト時に呼び出される
 func (r *RefreshTokenRepository) Revoke(
 	ctx context.Context,
 	tokenHash []byte,
@@ -221,6 +245,7 @@ func (r *RefreshTokenRepository) Revoke(
 		)
 	`, tokenHash)
 
+	//DBの更新に失敗した場合、エラーを返す
 	if err != nil {
 		return fmt.Errorf("failed to revoke refresh token: %w", err)
 	}
