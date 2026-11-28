@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
 
 	"skyshare/internal/auth"
 )
@@ -72,18 +73,16 @@ func TestAuthRequired(t *testing.T) {
 	}
 
 	// 期限切れのJWTを生成
-	expiredManager, err := auth.NewJWTManager(
-		secret,
-		"skyshare-api",
-		-1*time.Minute,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	expiredToken, err := jwt.NewWithClaims(
+		jwt.SigningMethodHS256,
+		jwt.MapClaims{
+			"iss": "skyshare-api",
+			"sub": "550e8400-e29b-41d4-a716-446655440000",
+			"iat": time.Now().Add(-2 * time.Hour).Unix(),
+			"exp": time.Now().Add(-1 * time.Hour).Unix(),
+		},
+	).SignedString([]byte(secret))
 
-	expiredToken, err := expiredManager.GenerateAccessToken(
-		"550e8400-e29b-41d4-a716-446655440000",
-	)
 	if err != nil {
 		t.Fatal(err)
 	}
