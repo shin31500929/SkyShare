@@ -78,10 +78,28 @@ func (r *RefreshTokenRepository) Rotate(
 	//トランザクションが終了したら、ロールバックする
 	defer tx.Rollback(ctx)
 
+	var familyID string
+	err = tx.QueryRow(ctx, `
+		SELECT family_id::text
+		FROM refresh_tokens
+		WHERE token_hash = $1
+	`, oldHash).Scan(&familyID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", domain.ErrRefreshTokenNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to find refresh token family: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `
+		SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
+	`, familyID); err != nil {
+		return "", fmt.Errorf("failed to lock refresh token family: %w", err)
+	}
+
 	var (
 		oldID    string				//古いトークンのID
 		userID   string
-		familyID string
 		expires  time.Time
 		revoked  pgtype.Timestamptz	//失効時刻
 	)
