@@ -3,27 +3,27 @@ package repository
 import (
 	"context"
 	"errors"
-	"fmt"//エラーのラップ
+	"fmt" //エラーのラップ
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"//PostgreSQLの操作・トランザクション
-	"github.com/jackc/pgx/v5/pgtype"//PostgreSQLの方の取り扱い
-	"github.com/jackc/pgx/v5/pgxpool"//DB接続プール
+	"github.com/jackc/pgx/v5"         //PostgreSQLの操作・トランザクション
+	"github.com/jackc/pgx/v5/pgtype"  //PostgreSQLの方の取り扱い
+	"github.com/jackc/pgx/v5/pgxpool" //DB接続プール
 
-	"skyshare/internal/domain"//アプリケーション固有のエラー定義
+	"skyshare/internal/domain" //アプリケーション固有のエラー定義
 )
 
 type RefreshTokenRepository struct {
 	db *pgxpool.Pool
 }
 
-//Repositoryを生成するコンストラクタ
+// Repositoryを生成するコンストラクタ
 func NewRefreshTokenRepository(db *pgxpool.Pool) *RefreshTokenRepository {
 	return &RefreshTokenRepository{db: db}
 }
 
-//新しいRefreshTokenの情報をDBに保持
+// 新しいRefreshTokenの情報をDBに保持
 func (r *RefreshTokenRepository) Create(
 	ctx context.Context,
 	id string,
@@ -61,7 +61,7 @@ func (r *RefreshTokenRepository) Create(
 	return nil
 }
 
-//古いRefreshTokenを新しいRefreshTokenに交換
+// 古いRefreshTokenを新しいRefreshTokenに交換
 func (r *RefreshTokenRepository) Rotate(
 	ctx context.Context,
 	oldHash []byte,
@@ -98,11 +98,29 @@ func (r *RefreshTokenRepository) Rotate(
 	}
 
 	var (
-		oldID    string				//古いトークンのID
+		oldID    string //古いトークンのID
 		userID   string
 		expires  time.Time
-		revoked  pgtype.Timestamptz	//失効時刻
+		revoked  pgtype.Timestamptz //失効時刻
 	)
+
+	err = tx.QueryRow(ctx, `
+		SELECT family_id::text
+		FROM refresh_tokens
+		WHERE token_hash = $1
+	`, oldHash).Scan(&familyID)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", domain.ErrRefreshTokenNotFound
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("failed to find refresh token family: %w", err)
+	}
+
+	if err := lockRefreshTokenFamily(ctx, tx, familyID); err != nil {
+		return "", err
+	}
 
 	query := `
 		SELECT
@@ -134,7 +152,6 @@ func (r *RefreshTokenRepository) Rotate(
 	if err != nil {
 		return "", fmt.Errorf("failed to find refresh token: %w", err)
 	}
-
 
 	//RefreshTokenの再利用検知
 	//失効済みか確認（true：失効済み, False：有効）
@@ -174,7 +191,7 @@ func (r *RefreshTokenRepository) Rotate(
 	//有効期限が切れていなかった場合
 
 	//UUIDを検証
-	newTokenID, err := uuid.Parse(newID)//uuid.Parse()は文字列をUUID型に変換
+	newTokenID, err := uuid.Parse(newID) //uuid.Parse()は文字列をUUID型に変換
 	if err != nil {
 		return "", fmt.Errorf("invalid new token ID: %w", err)
 	}
@@ -229,7 +246,19 @@ func (r *RefreshTokenRepository) Rotate(
 	return userID, nil
 }
 
-//指定したFamilyい属するRepositoryTokenをすべて失効させる
+func lockRefreshTokenFamily(ctx context.Context, tx pgx.Tx, familyID string) error {
+	var lockResult bool
+	if err := tx.QueryRow(
+		ctx,
+		`SELECT pg_advisory_xact_lock(hashtext($1)) IS NULL`,
+		familyID,
+	).Scan(&lockResult); err != nil {
+		return fmt.Errorf("failed to lock refresh token family: %w", err)
+	}
+	return nil
+}
+
+// 指定したFamilyい属するRepositoryTokenをすべて失効させる
 func revokeTokenFamily(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -248,25 +277,46 @@ func revokeTokenFamily(
 	return nil
 }
 
-//ログアウト時に呼び出される
+// ログアウト時に呼び出される
 func (r *RefreshTokenRepository) Revoke(
 	ctx context.Context,
 	tokenHash []byte,
 ) error {
-	_, err := r.db.Exec(ctx, `
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin revocation transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var familyID string
+	err = tx.QueryRow(ctx, `
+		SELECT family_id::text
+		FROM refresh_tokens
+		WHERE token_hash = $1
+	`, tokenHash).Scan(&familyID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to find refresh token family: %w", err)
+	}
+	if err := lockRefreshTokenFamily(ctx, tx, familyID); err != nil {
+		return err
+	}
+
+	_, err = tx.Exec(ctx, `
 		UPDATE refresh_tokens
 		SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
-		WHERE family_id = (
-			SELECT family_id
-			FROM refresh_tokens
-			WHERE token_hash = $1
-		)
-	`, tokenHash)
+		WHERE family_id = $1
+	`, familyID)
 
 	//DBの更新に失敗した場合、エラーを返す
 	if err != nil {
 		return fmt.Errorf("failed to revoke refresh token: %w", err)
 	}
 
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("failed to commit refresh token revocation: %w", err)
+	}
 	return nil
 }

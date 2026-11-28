@@ -17,10 +17,6 @@ CREATE TABLE auth_identities (
         UNIQUE (user_id, provider)
 );
 
-CREATE INDEX idx_auth_identities_user_id
-    ON auth_identities (user_id);
-
-
 -- Refresh tokens
 CREATE TABLE refresh_tokens (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

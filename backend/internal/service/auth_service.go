@@ -7,29 +7,29 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"//一意なIDの生成
+	"github.com/google/uuid" //一意なIDの生成
 
-	"skyshare/internal/auth"//JWT・RefreshToken関連の処理
+	"skyshare/internal/auth" //JWT・RefreshToken関連の処理
 )
 
 type TokenPair struct {
-	AccessToken  string
-	RefreshToken string
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
 }
 
 type AuthService struct {
-	refreshRepo RefreshTokenRepository	//RefreshTokenのDB操作
-	jwtManager  *auth.JWTManager		//JWTの発行・検証
-	refreshTTL  time.Duration			//RefreshTokenの有効期限
+	refreshRepo RefreshTokenRepository //RefreshTokenのDB操作
+	jwtManager  *auth.JWTManager       //JWTの発行・検証
+	refreshTTL  time.Duration          //RefreshTokenの有効期限
 }
 
-//AuthServiceを生成するコンストラクタ
+// AuthServiceを生成するコンストラクタ
 func NewAuthService(
 	refreshRepo RefreshTokenRepository,
 	jwtManager *auth.JWTManager,
 	refreshTTL time.Duration,
 ) (*AuthService, error) {
-	
+
 	//Repositoryが存在しない場合はエラーを返す
 	if refreshRepo == nil {
 		return nil, errors.New("refresh token repository is required")
@@ -91,11 +91,11 @@ func (s *AuthService) IssueTokens(
 	//Repositoryを通じてRegreshTokenの情報をDBに保存
 	err = s.refreshRepo.Create(
 		ctx,
-		tokenID,//トークンの識別ID
-		userID,//所有ユーザー
-		familyID,//トークンの系列
-		tokenHash,//ハッシュ化したトークン
-		time.Now().Add(s.refreshTTL),//有効期限
+		tokenID,                      //トークンの識別ID
+		userID,                       //所有ユーザー
+		familyID,                     //トークンの系列
+		tokenHash,                    //ハッシュ化したトークン
+		time.Now().Add(s.refreshTTL), //有効期限
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to store refresh token: %w", err)
@@ -110,7 +110,7 @@ func (s *AuthService) IssueTokens(
 	}, nil
 }
 
-//AccessTokenの有効期限が切れた場合に、新しいAccessTokenとRefresTokenをはっこうする
+// AccessTokenの有効期限が切れた場合に、新しいAccessTokenとRefresTokenをはっこうする
 func (s *AuthService) Refresh(
 	ctx context.Context,
 	rawRefreshToken string,
@@ -139,10 +139,10 @@ func (s *AuthService) Refresh(
 
 	//RefreshTokenを交換する
 	/*
-	- 古いRefreshTokenが存在すること
-	- 有効期限が切れていないこと
-	- すでに失効していないこと
-	- 古いRefreshTokenを再利用できないこと
+		- 古いRefreshTokenが存在すること
+		- 有効期限が切れていないこと
+		- すでに失効していないこと
+		- 古いRefreshTokenを再利用できないこと
 	*/
 	userID, err := s.refreshRepo.Rotate(
 		ctx,
@@ -168,7 +168,7 @@ func (s *AuthService) Refresh(
 	}, nil
 }
 
-//ユーザーがログアウトするときに呼び出す関数
+// ユーザーがログアウトするときに呼び出す関数
 func (s *AuthService) Logout(
 
 	//RefreshTokenをハッシュ化

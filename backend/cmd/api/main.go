@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv" //.envファイルを読み込む
 
+	"skyshare/internal/auth"
 	"skyshare/internal/database"
 	"skyshare/internal/handler"
 	"skyshare/internal/repository"
@@ -55,6 +56,32 @@ func run() error {
 	// Handler
 	userHandler := handler.NewUserHandler(userService)
 
+	jwtSecret := os.Getenv("JWT_SECRET")
+	jwtIssuer := os.Getenv("JWT_ISSUER")
+	if jwtIssuer == "" {
+		jwtIssuer = "skyshare"
+	}
+
+	accessTTL, err := durationFromEnv("JWT_ACCESS_TTL", 15*time.Minute)
+	if err != nil {
+		return err
+	}
+	refreshTTL, err := durationFromEnv("REFRESH_TOKEN_TTL", 30*24*time.Hour)
+	if err != nil {
+		return err
+	}
+
+	jwtManager, err := auth.NewJWTManager(jwtSecret, jwtIssuer, accessTTL)
+	if err != nil {
+		return fmt.Errorf("JWT initialization failed: %w", err)
+	}
+	refreshTokenRepository := repository.NewRefreshTokenRepository(pool)
+	authService, err := service.NewAuthService(refreshTokenRepository, jwtManager, refreshTTL)
+	if err != nil {
+		return fmt.Errorf("auth service initialization failed: %w", err)
+	}
+	authHandler := handler.NewAuthHandler(authService)
+
 	// Gin
 	router := gin.Default() //Ginの初期化
 
@@ -87,6 +114,10 @@ func run() error {
 	// User routes
 	router.POST("/users", userHandler.CreateUser)
 	router.GET("/users/:id", userHandler.GetUser)
+
+	// Auth routes
+	router.POST("/auth/refresh", authHandler.Refresh)
+	router.POST("/auth/logout", authHandler.Logout)
 
 	//HTTP Server
 	server := &http.Server{
@@ -140,4 +171,17 @@ func run() error {
 	}
 
 	return nil
+}
+
+func durationFromEnv(name string, fallback time.Duration) (time.Duration, error) {
+	value := os.Getenv(name)
+	if value == "" {
+		return fallback, nil
+	}
+
+	duration, err := time.ParseDuration(value)
+	if err != nil || duration <= 0 {
+		return 0, fmt.Errorf("%s must be a positive duration", name)
+	}
+	return duration, nil
 }
