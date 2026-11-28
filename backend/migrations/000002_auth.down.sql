@@ -1,0 +1,1 @@
+-- No schema changes in migration 000002.
