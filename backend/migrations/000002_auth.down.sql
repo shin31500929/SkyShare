@@ -1,2 +1,1 @@
-DROP TABLE IF EXISTS refresh_tokens;
-DROP TABLE IF EXISTS auth_identities;
+-- No schema changes in migration 000002.
