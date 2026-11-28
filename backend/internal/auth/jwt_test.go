@@ -79,13 +79,13 @@ func TestJWTManagerRejectsWrongSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	manager1でJWTを生成
+	//manager1でJWTを生成
 	token, err := manager1.GenerateAccessToken("test-user-id")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	manager2でJWTを生成
+	//manager2でJWTを生成
 	_, err = manager2.ValidateAccessToken(token)
 	if err == nil {
 		t.Fatal("expected token validation to fail")
