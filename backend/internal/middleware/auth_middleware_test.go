@@ -2,8 +2,8 @@ package middleware
 
 import (
 	"net/http"
-	"net/http/httptest"//実際にサーバーを起動せずにHTTP通信をテストするための標準パッケージ
-	"testing"//テストを実行するための標準パッケージ
+	"net/http/httptest" //実際にサーバーを起動せずにHTTP通信をテストするための標準パッケージ
+	"testing"           //テストを実行するための標準パッケージ
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -71,6 +71,48 @@ func TestAuthRequired(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// 期限切れのJWTを生成
+	expiredManager, err := auth.NewJWTManager(
+		secret,
+		"skyshare-api",
+		-1*time.Minute,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expiredToken, err := expiredManager.GenerateAccessToken(
+		"550e8400-e29b-41d4-a716-446655440000",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 異なるIssuerを持つJWTマネージャー
+	wrongIssuerManager, err := auth.NewJWTManager(
+		secret,
+		"wrong-issuer",
+		15*time.Minute,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wrongIssuerToken, err := wrongIssuerManager.GenerateAccessToken(
+		"550e8400-e29b-41d4-a716-446655440000",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// UUID形式ではないSubjectを持つJWTを生成
+	invalidSubjectToken, err := jwtManager.GenerateAccessToken(
+		"test-user-id",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	tests := []struct {
 		name           string
 		token          string
@@ -101,15 +143,30 @@ func TestAuthRequired(t *testing.T) {
 			token:          "Bearer " + wrongToken,
 			wantStatusCode: http.StatusUnauthorized,
 		},
+		{
+			name:           "expired JWT",
+			token:          "Bearer " + expiredToken,
+			wantStatusCode: http.StatusUnauthorized,
+		},
+		{
+			name:           "wrong issuer",
+			token:          "Bearer " + wrongIssuerToken,
+			wantStatusCode: http.StatusUnauthorized,
+		},
+		{
+			name:           "invalid UUID subject",
+			token:          "Bearer " + invalidSubjectToken,
+			wantStatusCode: http.StatusUnauthorized,
+		},
 	}
 
 	//テストケースの実行
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(
-				http.MethodGet,//GETリクエスト
-				"/protected",//リクエスト先
-				nil,//リクエストボディなし
+				http.MethodGet, //GETリクエスト
+				"/protected",   //リクエスト先
+				nil,            //リクエストボディなし
 			)
 
 			if tt.token != "" {
