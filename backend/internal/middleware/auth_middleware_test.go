@@ -2,8 +2,8 @@ package middleware
 
 import (
 	"net/http"
-	"net/http/httptest"
-	"testing"
+	"net/http/httptest"//実際にサーバーを起動せずにHTTP通信をテストするための標準パッケージ
+	"testing"//テストを実行するための標準パッケージ
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -103,12 +103,13 @@ func TestAuthRequired(t *testing.T) {
 		},
 	}
 
+	//テストケースの実行
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(
-				http.MethodGet,
-				"/protected",
-				nil,
+				http.MethodGet,//GETリクエスト
+				"/protected",//リクエスト先
+				nil,//リクエストボディなし
 			)
 
 			if tt.token != "" {
