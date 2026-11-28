@@ -1,0 +1,131 @@
+package middleware
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"skyshare/internal/auth"
+)
+
+func TestAuthRequired(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	secret := "01234567890123456789012345678901"
+
+	jwtManager, err := auth.NewJWTManager(
+		secret,
+		"skyshare-api",
+		15*time.Minute,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// テスト用のルーターを作成
+	router := gin.New()
+
+	router.GET(
+		"/protected",
+		AuthRequired(jwtManager),
+		func(c *gin.Context) {
+			userID, exists := c.Get(UserIDContextKey)
+			if !exists {
+				c.JSON(http.StatusInternalServerError, gin.H{
+					"error": "user ID not found",
+				})
+				return
+			}
+
+			c.JSON(http.StatusOK, gin.H{
+				"user_id": userID,
+			})
+		},
+	)
+
+	// 正常なJWTを生成
+	validToken, err := jwtManager.GenerateAccessToken(
+		"550e8400-e29b-41d4-a716-446655440000",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 別の秘密鍵を持つJWTマネージャー
+	wrongManager, err := auth.NewJWTManager(
+		"abcdefghijklmnopqrstuvwxyz123456",
+		"skyshare-api",
+		15*time.Minute,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wrongToken, err := wrongManager.GenerateAccessToken(
+		"550e8400-e29b-41d4-a716-446655440000",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name           string
+		token          string
+		wantStatusCode int
+	}{
+		{
+			name:           "valid JWT",
+			token:          "Bearer " + validToken,
+			wantStatusCode: http.StatusOK,
+		},
+		{
+			name:           "missing token",
+			token:          "",
+			wantStatusCode: http.StatusUnauthorized,
+		},
+		{
+			name:           "invalid Bearer format",
+			token:          "Basic " + validToken,
+			wantStatusCode: http.StatusUnauthorized,
+		},
+		{
+			name:           "invalid JWT",
+			token:          "Bearer invalid-token",
+			wantStatusCode: http.StatusUnauthorized,
+		},
+		{
+			name:           "wrong secret",
+			token:          "Bearer " + wrongToken,
+			wantStatusCode: http.StatusUnauthorized,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(
+				http.MethodGet,
+				"/protected",
+				nil,
+			)
+
+			if tt.token != "" {
+				req.Header.Set("Authorization", tt.token)
+			}
+
+			recorder := httptest.NewRecorder()
+
+			router.ServeHTTP(recorder, req)
+
+			if recorder.Code != tt.wantStatusCode {
+				t.Errorf(
+					"expected status %d, got %d",
+					tt.wantStatusCode,
+					recorder.Code,
+				)
+			}
+		})
+	}
+}
