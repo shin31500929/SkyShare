@@ -91,32 +91,12 @@ func (r *RefreshTokenRepository) Rotate(
 		return "", fmt.Errorf("failed to find refresh token family: %w", err)
 	}
 
-	if _, err := tx.Exec(ctx, `
-		SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
-	`, familyID); err != nil {
-		return "", fmt.Errorf("failed to lock refresh token family: %w", err)
-	}
-
 	var (
-		oldID    string //古いトークンのID
-		userID   string
-		expires  time.Time
-		revoked  pgtype.Timestamptz //失効時刻
+		oldID   string //古いトークンのID
+		userID  string
+		expired bool
+		revoked pgtype.Timestamptz //失効時刻
 	)
-
-	err = tx.QueryRow(ctx, `
-		SELECT family_id::text
-		FROM refresh_tokens
-		WHERE token_hash = $1
-	`, oldHash).Scan(&familyID)
-
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", domain.ErrRefreshTokenNotFound
-	}
-
-	if err != nil {
-		return "", fmt.Errorf("failed to find refresh token family: %w", err)
-	}
 
 	if err := lockRefreshTokenFamily(ctx, tx, familyID); err != nil {
 		return "", err
@@ -127,8 +107,8 @@ func (r *RefreshTokenRepository) Rotate(
 			id::text,
 			user_id::text,
 			family_id::text,
-			expires_at,
-			revoked_at
+	        revoked_at,
+        	expires_at <= clock_timestamp()
 		FROM refresh_tokens
 		WHERE token_hash = $1
 		FOR UPDATE
@@ -139,8 +119,8 @@ func (r *RefreshTokenRepository) Rotate(
 		&oldID,
 		&userID,
 		&familyID,
-		&expires,
 		&revoked,
+		&expired,
 	)
 
 	//DBに該当するRefeshTokenが0件だった場合、エラーを返す
@@ -174,7 +154,7 @@ func (r *RefreshTokenRepository) Rotate(
 	//RefreshTokenの有効期限を確認
 
 	//有効期限が切れていた場合
-	if !expires.After(time.Now()) {
+	if expired {
 
 		//Family全体を失効させる
 		if err := revokeTokenFamily(ctx, tx, familyID); err != nil {
@@ -246,15 +226,19 @@ func (r *RefreshTokenRepository) Rotate(
 	return userID, nil
 }
 
-func lockRefreshTokenFamily(ctx context.Context, tx pgx.Tx, familyID string) error {
-	var lockResult bool
-	if err := tx.QueryRow(
-		ctx,
-		`SELECT pg_advisory_xact_lock(hashtext($1)) IS NULL`,
-		familyID,
-	).Scan(&lockResult); err != nil {
+func lockRefreshTokenFamily(
+	ctx context.Context,
+	tx pgx.Tx,
+	familyID string,
+) error {
+	_, err := tx.Exec(ctx, `
+        SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
+    `, familyID)
+
+	if err != nil {
 		return fmt.Errorf("failed to lock refresh token family: %w", err)
 	}
+
 	return nil
 }
 
