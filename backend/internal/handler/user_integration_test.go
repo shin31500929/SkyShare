@@ -208,3 +208,89 @@ func TestUserHandler_Me_PostgreSQLIntegration(t *testing.T) {
 		t.Error("UpdatedAt should not be zero")
 	}
 }
+
+// /auth/me の異常系統合テスト
+func TestUserHandler_Me_AuthenticationFailures(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	_, userService := setupUserIntegrationTest(t)
+
+	// テスト用JWTManager
+	jwtManager, err := auth.NewJWTManager(
+		"01234567890123456789012345678901",
+		"skyshare-integration-test",
+		15*time.Minute,
+	)
+	if err != nil {
+		t.Fatalf("failed to create JWTManager: %v", err)
+	}
+
+	// DBに存在しないUUIDで有効なJWTを発行
+	nonexistentUserID := uuid.NewString()
+
+	validToken, err := jwtManager.GenerateAccessToken(nonexistentUserID)
+	if err != nil {
+		t.Fatalf("failed to generate access token: %v", err)
+	}
+
+	// 実際のMiddlewareとHandlerを接続
+	router := gin.New()
+	userHandler := NewUserHandler(userService)
+
+	router.GET(
+		"/auth/me",
+		middleware.AuthRequired(jwtManager),
+		userHandler.Me,
+	)
+
+	tests := []struct {
+		name           string
+		authorization  string
+		expectedStatus int
+	}{
+		{
+			name:           "Authorization header is missing",
+			authorization:  "",
+			expectedStatus: http.StatusUnauthorized,
+		},
+		{
+			name:           "JWT is invalid",
+			authorization:  "Bearer invalid-token",
+			expectedStatus: http.StatusUnauthorized,
+		},
+		{
+			name:           "User does not exist",
+			authorization:  "Bearer " + validToken,
+			expectedStatus: http.StatusNotFound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			request := httptest.NewRequest(
+				http.MethodGet,
+				"/auth/me",
+				nil,
+			)
+
+			if tt.authorization != "" {
+				request.Header.Set(
+					"Authorization",
+					tt.authorization,
+				)
+			}
+
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != tt.expectedStatus {
+				t.Errorf(
+					"expected status %d, got %d: %s",
+					tt.expectedStatus,
+					recorder.Code,
+					recorder.Body.String(),
+				)
+			}
+		})
+	}
+}
