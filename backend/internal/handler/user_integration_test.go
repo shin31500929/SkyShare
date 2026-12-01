@@ -1,0 +1,296 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"skyshare/internal/auth"
+	"skyshare/internal/handler/dto"
+	"skyshare/internal/middleware"
+	"skyshare/internal/model"
+	"skyshare/internal/repository"
+	"skyshare/internal/service"
+)
+
+// テスト用PostgreSQLとUserServiceを準備する
+func setupUserIntegrationTest(
+	t *testing.T,
+) (*pgxpool.Pool, *service.UserService) {
+	t.Helper()
+
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+
+	config, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatalf("failed to parse TEST_DATABASE_URL: %v", err)
+	}
+
+	// テスト用DB以外への接続を防止
+	if config.ConnConfig.Database != "skyshare_test" {
+		t.Fatalf(
+			"refusing to run integration test against database %q",
+			config.ConnConfig.Database,
+		)
+	}
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		5*time.Second,
+	)
+	defer cancel()
+
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatalf("failed to connect to test database: %v", err)
+	}
+
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		t.Fatalf("failed to ping test database: %v", err)
+	}
+
+	t.Cleanup(func() {
+		pool.Close()
+	})
+
+	userRepository := repository.NewUserRepository(pool)
+	userService := service.NewUserService(userRepository)
+
+	return pool, userService
+}
+
+// PostgreSQL・JWT・認証Middleware・Handlerを通した統合テスト
+func TestUserHandler_Me_PostgreSQLIntegration(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	pool, userService := setupUserIntegrationTest(t)
+
+	ctx := context.Background()
+
+	// 1. テストユーザーを作成
+	username := "it_" +
+		strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+
+	user := &model.User{
+		Username:    username,
+		DisplayName: "Integration Test User",
+		Bio:         "Integration test bio",
+		AvatarKey:   "avatars/integration-test.png",
+	}
+
+	if err := userService.CreateUser(ctx, user); err != nil {
+		t.Fatalf("failed to create test user: %v", err)
+	}
+
+	// テスト終了時にユーザーを削除
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(
+			context.Background(),
+			5*time.Second,
+		)
+		defer cancel()
+
+		_, err := pool.Exec(
+			cleanupCtx,
+			"DELETE FROM users WHERE id = $1",
+			user.ID,
+		)
+		if err != nil {
+			t.Errorf("failed to clean up test user: %v", err)
+		}
+	})
+
+	// 2. JWTManagerを作成
+	jwtManager, err := auth.NewJWTManager(
+		"01234567890123456789012345678901",
+		"skyshare-integration-test",
+		15*time.Minute,
+	)
+	if err != nil {
+		t.Fatalf("failed to create JWTManager: %v", err)
+	}
+
+	// 3. 実際のテストユーザーIDでJWTを発行
+	token, err := jwtManager.GenerateAccessToken(user.ID)
+	if err != nil {
+		t.Fatalf("failed to generate access token: %v", err)
+	}
+
+	// 4. 実際のMiddlewareとHandlerを接続
+	router := gin.New()
+	userHandler := NewUserHandler(userService)
+
+	router.GET(
+		"/auth/me",
+		middleware.AuthRequired(jwtManager),
+		userHandler.Me,
+	)
+
+	// 5. GET /auth/me を実行
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/auth/me",
+		nil,
+	)
+	request.Header.Set("Authorization", "Bearer "+token)
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	// 6. HTTPステータスを検証
+	if recorder.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			recorder.Code,
+			recorder.Body.String(),
+		)
+	}
+
+	// 7. レスポンスJSONをデコード
+	var response dto.UserResponse
+
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+
+	// 8. DBから取得したユーザー情報を検証
+	if response.ID != user.ID {
+		t.Errorf("ID: expected %q, got %q", user.ID, response.ID)
+	}
+
+	if response.Username != user.Username {
+		t.Errorf(
+			"Username: expected %q, got %q",
+			user.Username,
+			response.Username,
+		)
+	}
+
+	if response.DisplayName != user.DisplayName {
+		t.Errorf(
+			"DisplayName: expected %q, got %q",
+			user.DisplayName,
+			response.DisplayName,
+		)
+	}
+
+	if response.Bio != user.Bio {
+		t.Errorf("Bio: expected %q, got %q", user.Bio, response.Bio)
+	}
+
+	if response.AvatarKey != user.AvatarKey {
+		t.Errorf(
+			"AvatarKey: expected %q, got %q",
+			user.AvatarKey,
+			response.AvatarKey,
+		)
+	}
+
+	if response.CreatedAt.IsZero() {
+		t.Error("CreatedAt should not be zero")
+	}
+
+	if response.UpdatedAt.IsZero() {
+		t.Error("UpdatedAt should not be zero")
+	}
+}
+
+// /auth/me の異常系統合テスト
+func TestUserHandler_Me_AuthenticationFailures(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	_, userService := setupUserIntegrationTest(t)
+
+	// テスト用JWTManager
+	jwtManager, err := auth.NewJWTManager(
+		"01234567890123456789012345678901",
+		"skyshare-integration-test",
+		15*time.Minute,
+	)
+	if err != nil {
+		t.Fatalf("failed to create JWTManager: %v", err)
+	}
+
+	// DBに存在しないUUIDで有効なJWTを発行
+	nonexistentUserID := uuid.NewString()
+
+	validToken, err := jwtManager.GenerateAccessToken(nonexistentUserID)
+	if err != nil {
+		t.Fatalf("failed to generate access token: %v", err)
+	}
+
+	// 実際のMiddlewareとHandlerを接続
+	router := gin.New()
+	userHandler := NewUserHandler(userService)
+
+	router.GET(
+		"/auth/me",
+		middleware.AuthRequired(jwtManager),
+		userHandler.Me,
+	)
+
+	tests := []struct {
+		name           string
+		authorization  string
+		expectedStatus int
+	}{
+		{
+			name:           "Authorization header is missing",
+			authorization:  "",
+			expectedStatus: http.StatusUnauthorized,
+		},
+		{
+			name:           "JWT is invalid",
+			authorization:  "Bearer invalid-token",
+			expectedStatus: http.StatusUnauthorized,
+		},
+		{
+			name:           "User does not exist",
+			authorization:  "Bearer " + validToken,
+			expectedStatus: http.StatusNotFound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			request := httptest.NewRequest(
+				http.MethodGet,
+				"/auth/me",
+				nil,
+			)
+
+			if tt.authorization != "" {
+				request.Header.Set(
+					"Authorization",
+					tt.authorization,
+				)
+			}
+
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != tt.expectedStatus {
+				t.Errorf(
+					"expected status %d, got %d: %s",
+					tt.expectedStatus,
+					recorder.Code,
+					recorder.Body.String(),
+				)
+			}
+		})
+	}
+}
