@@ -19,6 +19,7 @@ func TestAuthRequired(t *testing.T) {
 
 	jwtManager, err := auth.NewJWTManager(
 		secret,
+		"skyshare-test",
 		"skyshare-api",
 		15*time.Minute,
 	)
@@ -58,6 +59,7 @@ func TestAuthRequired(t *testing.T) {
 	// 別の秘密鍵を持つJWTマネージャー
 	wrongManager, err := auth.NewJWTManager(
 		"abcdefghijklmnopqrstuvwxyz123456",
+		"skyshare-test",
 		"skyshare-api",
 		15*time.Minute,
 	)
@@ -76,8 +78,9 @@ func TestAuthRequired(t *testing.T) {
 	expiredToken, err := jwt.NewWithClaims(
 		jwt.SigningMethodHS256,
 		jwt.MapClaims{
-			"iss": "skyshare-api",
+			"iss": "skyshare-test",
 			"sub": "550e8400-e29b-41d4-a716-446655440000",
+			"aud": []string{"skyshare-api"},
 			"iat": time.Now().Add(-2 * time.Hour).Unix(),
 			"exp": time.Now().Add(-1 * time.Hour).Unix(),
 		},
@@ -91,6 +94,7 @@ func TestAuthRequired(t *testing.T) {
 	wrongIssuerManager, err := auth.NewJWTManager(
 		secret,
 		"wrong-issuer",
+		"skyshare-api",
 		15*time.Minute,
 	)
 	if err != nil {
