@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"   //UUID形式を検証する
 
 	"skyshare/internal/handler/dto"
+	"skyshare/internal/middleware"
 	"skyshare/internal/model"
 	"skyshare/internal/service"
 )
@@ -126,4 +127,49 @@ func toUserResponse(user *model.User) dto.UserResponse {
 		CreatedAt:   user.CreatedAt,
 		UpdatedAt:   user.UpdatedAt,
 	}
+}
+
+func (h *UserHandler) Me(c *gin.Context) {
+	//ContextからユーザーIDを取得
+	userID, exists := c.Get(middleware.UserIDContextKey) //c.GetでContextに保存された値を取得する
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{ //http.StatusUnauthorized：HTTP 401
+			"error": "unauthorized",
+		})
+		return
+	}
+
+	//ユーザーIDの型を確認
+	id, ok := userID.(string)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "unauthorized",
+		})
+		return
+	}
+
+	//Serviceを使ってユーザー情報を取得
+	user, err := h.userService.GetUser(c.Request.Context(), id)
+
+	//エラー処理
+	if err != nil {
+		switch {
+
+		//ユーザーが存在しない
+		case errors.Is(err, service.ErrUserNotFound):
+			c.JSON(http.StatusNotFound, gin.H{
+				"error": "user not found",
+			})
+
+			//その他のエラー
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": "internal server error",
+			})
+		}
+		return
+	}
+
+	//正常狩猟時のレスポンス
+	c.JSON(http.StatusOK, toUserResponse(user))
 }

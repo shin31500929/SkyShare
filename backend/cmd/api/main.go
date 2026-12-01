@@ -17,6 +17,7 @@ import (
 	"skyshare/internal/auth"
 	"skyshare/internal/database"
 	"skyshare/internal/handler"
+	"skyshare/internal/middleware"
 	"skyshare/internal/repository"
 	"skyshare/internal/service"
 )
@@ -118,6 +119,13 @@ func run() error {
 	// Auth routes
 	router.POST("/auth/refresh", authHandler.Refresh)
 	router.POST("/auth/logout", authHandler.Logout)
+
+	// Protected routes
+	router.GET(
+		"/auth/me",
+		middleware.AuthRequired(jwtManager),
+		userHandler.Me,
+	)
 
 	//HTTP Server
 	server := &http.Server{
