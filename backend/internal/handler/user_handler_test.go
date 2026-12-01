@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"skyshare/internal/handler/dto"
+	"skyshare/internal/middleware"
 	"skyshare/internal/model"
 	"skyshare/internal/service"
 )
@@ -60,6 +61,27 @@ func setupTestRouter(userService UserService) *gin.Engine {
 
 	router.POST("/users", handler.CreateUser)
 	router.GET("/users/:id", handler.GetUser)
+
+	return router
+}
+
+// GET /auth/me のテスト用Router
+func setupMeTestRouter(
+	userService UserService,
+	contextValue any,
+	setContext bool,
+) *gin.Engine { //Gin Routerを返す
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	userHandler := NewUserHandler(userService)
+
+	router.GET("/auth/me", func(c *gin.Context) {
+		if setContext {
+			c.Set(middleware.UserIDContextKey, contextValue)
+		}
+		c.Next()
+	}, userHandler.Me)
 
 	return router
 }
@@ -380,6 +402,172 @@ func TestGetUserHandler(t *testing.T) {
 					"DisplayName = %q, want %q",
 					response.DisplayName,
 					"Test User",
+				)
+			}
+
+			if mockService.requestedID != validID {
+				t.Errorf(
+					"requested ID = %q, want %q",
+					mockService.requestedID,
+					validID,
+				)
+			}
+		})
+	}
+}
+
+// GET /auth/me のテスト
+func TestMeHandler(t *testing.T) {
+	const validID = "550e8400-e29b-41d4-a716-446655440000"
+
+	expectedUser := &model.User{
+		ID:          validID,
+		Username:    "test_user",
+		DisplayName: "Test User",
+		Bio:         "Hello",
+		AvatarKey:   "avatar/test.png",
+		CreatedAt:   time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		UpdatedAt:   time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+	}
+
+	tests := []struct {
+		name              string
+		contextValue      any
+		setContext        bool
+		serviceUser       *model.User
+		serviceErr        error
+		wantStatus        int
+		wantError         string
+		wantServiceCalled bool
+	}{
+		{
+			name:              "正常なユーザー取得",
+			contextValue:      validID,
+			setContext:        true,
+			serviceUser:       expectedUser,
+			wantStatus:        http.StatusOK,
+			wantServiceCalled: true,
+		},
+		{
+			name:              "UserIDがContextに存在しない",
+			wantStatus:        http.StatusUnauthorized,
+			wantError:         "unauthorized",
+			wantServiceCalled: false,
+		},
+		{
+			name:              "UserIDが文字列以外",
+			contextValue:      123,
+			setContext:        true,
+			wantStatus:        http.StatusUnauthorized,
+			wantError:         "unauthorized",
+			wantServiceCalled: false,
+		},
+		{
+			name:              "ユーザーが存在しない",
+			contextValue:      validID,
+			setContext:        true,
+			serviceErr:        service.ErrUserNotFound,
+			wantStatus:        http.StatusNotFound,
+			wantError:         "user not found",
+			wantServiceCalled: true,
+		},
+		{
+			name:              "内部エラー",
+			contextValue:      validID,
+			setContext:        true,
+			serviceErr:        context.DeadlineExceeded,
+			wantStatus:        http.StatusInternalServerError,
+			wantError:         "internal server error",
+			wantServiceCalled: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockService := &fakeUserService{
+				getUser: tt.serviceUser,
+				getErr:  tt.serviceErr,
+			}
+
+			router := setupMeTestRouter(
+				mockService,
+				tt.contextValue,
+				tt.setContext,
+			)
+
+			req := httptest.NewRequest(
+				http.MethodGet,
+				"/auth/me",
+				nil,
+			)
+
+			recorder := httptest.NewRecorder()
+
+			router.ServeHTTP(recorder, req)
+
+			// HTTPステータスコードの確認
+			if recorder.Code != tt.wantStatus {
+				t.Fatalf(
+					"status = %d, want %d",
+					recorder.Code,
+					tt.wantStatus,
+				)
+			}
+
+			// Serviceが呼び出されたか確認
+			if mockService.getCalled != tt.wantServiceCalled {
+				t.Errorf(
+					"GetUser called = %v, want %v",
+					mockService.getCalled,
+					tt.wantServiceCalled,
+				)
+			}
+
+			// エラーレスポンスの確認
+			if tt.wantError != "" {
+				var response map[string]string
+
+				if err := json.Unmarshal(
+					recorder.Body.Bytes(),
+					&response,
+				); err != nil {
+					t.Fatalf("failed to decode response: %v", err)
+				}
+
+				if response["error"] != tt.wantError {
+					t.Errorf(
+						"error = %q, want %q",
+						response["error"],
+						tt.wantError,
+					)
+				}
+
+				return
+			}
+
+			// 正常レスポンスの確認
+			var response dto.UserResponse
+
+			if err := json.Unmarshal(
+				recorder.Body.Bytes(),
+				&response,
+			); err != nil {
+				t.Fatalf("failed to decode response: %v", err)
+			}
+
+			if response.ID != validID {
+				t.Errorf(
+					"ID = %q, want %q",
+					response.ID,
+					validID,
+				)
+			}
+
+			if response.Username != "test_user" {
+				t.Errorf(
+					"Username = %q, want %q",
+					response.Username,
+					"test_user",
 				)
 			}
 
