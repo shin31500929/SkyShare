@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"skyshare/internal/auth"
 	"skyshare/internal/handler/dto"
 	"skyshare/internal/middleware"
 	"skyshare/internal/model"
@@ -63,6 +64,47 @@ func setupTestRouter(userService UserService) *gin.Engine {
 	router.GET("/users/:id", handler.GetUser)
 
 	return router
+}
+
+// JWT MiddlewareとUserHandlerを接続したテスト用Router
+func setupAuthMeIntegrationRouter(
+	t *testing.T,
+	userService UserService,
+) (*gin.Engine, string) {
+	t.Helper()
+
+	gin.SetMode(gin.TestMode)
+
+	// テスト用JWTManagerを生成
+	jwtManager, err := auth.NewJWTManager(
+		"01234567890123456789012345678901",
+		"skyshare-test",
+		15*time.Minute,
+	)
+	if err != nil {
+		t.Fatalf("failed to create JWTManager: %v", err)
+	}
+
+	// テスト用Access Tokenを生成
+	token, err := jwtManager.GenerateAccessToken(
+		"550e8400-e29b-41d4-a716-446655440000",
+	)
+	if err != nil {
+		t.Fatalf("failed to generate access token: %v", err)
+	}
+
+	router := gin.New()
+
+	userHandler := NewUserHandler(userService)
+
+	// 実際の認証Middlewareを適用
+	router.GET(
+		"/auth/me",
+		middleware.AuthRequired(jwtManager),
+		userHandler.Me,
+	)
+
+	return router, token
 }
 
 // GET /auth/me のテスト用Router
@@ -571,6 +613,171 @@ func TestMeHandler(t *testing.T) {
 				)
 			}
 
+			if mockService.requestedID != validID {
+				t.Errorf(
+					"requested ID = %q, want %q",
+					mockService.requestedID,
+					validID,
+				)
+			}
+		})
+	}
+}
+
+// JWT MiddlewareとGET /auth/meの統合テスト
+func TestAuthMeIntegration(t *testing.T) {
+	const validID = "550e8400-e29b-41d4-a716-446655440000"
+
+	expectedUser := &model.User{
+		ID:          validID,
+		Username:    "test_user",
+		DisplayName: "Test User",
+		Bio:         "Hello",
+		AvatarKey:   "avatar/test.png",
+		CreatedAt:   time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		UpdatedAt:   time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+	}
+
+	mockService := &fakeUserService{
+		getUser: expectedUser,
+	}
+
+	router, validToken := setupAuthMeIntegrationRouter(
+		t,
+		mockService,
+	)
+
+	tests := []struct {
+		name              string
+		authorization     string
+		wantStatus        int
+		wantError         string
+		wantServiceCalled bool
+	}{
+		{
+			name:              "正常なJWT",
+			authorization:     "Bearer " + validToken,
+			wantStatus:        http.StatusOK,
+			wantServiceCalled: true,
+		},
+		{
+			name:              "Authorizationヘッダーなし",
+			authorization:     "",
+			wantStatus:        http.StatusUnauthorized,
+			wantError:         "unauthorized",
+			wantServiceCalled: false,
+		},
+		{
+			name:              "不正なJWT",
+			authorization:     "Bearer invalid-token",
+			wantStatus:        http.StatusUnauthorized,
+			wantError:         "unauthorized",
+			wantServiceCalled: false,
+		},
+		{
+			name:              "Bearer形式ではない",
+			authorization:     "Basic " + validToken,
+			wantStatus:        http.StatusUnauthorized,
+			wantError:         "unauthorized",
+			wantServiceCalled: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockService.getCalled = false
+			mockService.requestedID = ""
+
+			req := httptest.NewRequest(
+				http.MethodGet,
+				"/auth/me",
+				nil,
+			)
+
+			if tt.authorization != "" {
+				req.Header.Set(
+					"Authorization",
+					tt.authorization,
+				)
+			}
+
+			recorder := httptest.NewRecorder()
+
+			router.ServeHTTP(recorder, req)
+
+			// HTTPステータスコードの確認
+			if recorder.Code != tt.wantStatus {
+				t.Fatalf(
+					"status = %d, want %d",
+					recorder.Code,
+					tt.wantStatus,
+				)
+			}
+
+			// Serviceが呼び出されたか確認
+			if mockService.getCalled != tt.wantServiceCalled {
+				t.Errorf(
+					"GetUser called = %v, want %v",
+					mockService.getCalled,
+					tt.wantServiceCalled,
+				)
+			}
+
+			// エラーレスポンスの確認
+			if tt.wantError != "" {
+				var response map[string]string
+
+				if err := json.Unmarshal(
+					recorder.Body.Bytes(),
+					&response,
+				); err != nil {
+					t.Fatalf(
+						"failed to decode response: %v",
+						err,
+					)
+				}
+
+				if response["error"] != tt.wantError {
+					t.Errorf(
+						"error = %q, want %q",
+						response["error"],
+						tt.wantError,
+					)
+				}
+
+				return
+			}
+
+			// 正常レスポンスの確認
+			var response dto.UserResponse
+
+			if err := json.Unmarshal(
+				recorder.Body.Bytes(),
+				&response,
+			); err != nil {
+				t.Fatalf(
+					"failed to decode response: %v",
+					err,
+				)
+			}
+
+			if response.ID != validID {
+				t.Errorf(
+					"ID = %q, want %q",
+					response.ID,
+					validID,
+				)
+			}
+
+			if response.Username != "test_user" {
+				t.Errorf(
+					"Username = %q, want %q",
+					response.Username,
+					"test_user",
+				)
+			}
+
+			// JWTから取得したユーザーIDがServiceに渡されたか
 			if mockService.requestedID != validID {
 				t.Errorf(
 					"requested ID = %q, want %q",
