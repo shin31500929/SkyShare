@@ -71,14 +71,17 @@ func setupAuthMeIntegrationRouter(
 	t *testing.T,
 	userService UserService,
 ) (*gin.Engine, string) {
+	secret := "01234567890123456789012345678901"
+
 	t.Helper()
 
 	gin.SetMode(gin.TestMode)
 
 	// テスト用JWTManagerを生成
 	jwtManager, err := auth.NewJWTManager(
-		"01234567890123456789012345678901",
+		secret,
 		"skyshare-test",
+		"skyshare-api",
 		15*time.Minute,
 	)
 	if err != nil {

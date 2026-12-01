@@ -113,10 +113,13 @@ func TestUserHandler_Me_PostgreSQLIntegration(t *testing.T) {
 		}
 	})
 
+	secret := "01234567890123456789012345678901"
+
 	// 2. JWTManagerを作成
 	jwtManager, err := auth.NewJWTManager(
-		"01234567890123456789012345678901",
-		"skyshare-integration-test",
+		secret,
+		"skyshare-test",
+		"skyshare-api",
 		15*time.Minute,
 	)
 	if err != nil {
@@ -215,10 +218,13 @@ func TestUserHandler_Me_AuthenticationFailures(t *testing.T) {
 
 	_, userService := setupUserIntegrationTest(t)
 
+	secret := "01234567890123456789012345678901"
+
 	// テスト用JWTManager
 	jwtManager, err := auth.NewJWTManager(
-		"01234567890123456789012345678901",
-		"skyshare-integration-test",
+		secret,
+		"skyshare-test",
+		"skyshare-api",
 		15*time.Minute,
 	)
 	if err != nil {

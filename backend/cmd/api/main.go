@@ -17,7 +17,6 @@ import (
 	"skyshare/internal/auth"
 	"skyshare/internal/database"
 	"skyshare/internal/handler"
-	"skyshare/internal/middleware"
 	"skyshare/internal/repository"
 	"skyshare/internal/service"
 )
@@ -58,24 +57,37 @@ func run() error {
 	userHandler := handler.NewUserHandler(userService)
 
 	jwtSecret := os.Getenv("JWT_SECRET")
+
 	jwtIssuer := os.Getenv("JWT_ISSUER")
 	if jwtIssuer == "" {
 		jwtIssuer = "skyshare"
+	}
+
+	jwtAudience := os.Getenv("JWT_AUDIENCE")
+	if jwtAudience == "" {
+		jwtAudience = "skyshare-api"
 	}
 
 	accessTTL, err := durationFromEnv("JWT_ACCESS_TTL", 15*time.Minute)
 	if err != nil {
 		return err
 	}
+
 	refreshTTL, err := durationFromEnv("REFRESH_TOKEN_TTL", 30*24*time.Hour)
 	if err != nil {
 		return err
 	}
 
-	jwtManager, err := auth.NewJWTManager(jwtSecret, jwtIssuer, accessTTL)
+	jwtManager, err := auth.NewJWTManager(
+		jwtSecret,
+		jwtIssuer,
+		jwtAudience,
+		accessTTL,
+	)
 	if err != nil {
 		return fmt.Errorf("JWT initialization failed: %w", err)
 	}
+
 	refreshTokenRepository := repository.NewRefreshTokenRepository(pool)
 	authService, err := service.NewAuthService(refreshTokenRepository, jwtManager, refreshTTL)
 	if err != nil {
@@ -119,13 +131,6 @@ func run() error {
 	// Auth routes
 	router.POST("/auth/refresh", authHandler.Refresh)
 	router.POST("/auth/logout", authHandler.Logout)
-
-	// Protected routes
-	router.GET(
-		"/auth/me",
-		middleware.AuthRequired(jwtManager),
-		userHandler.Me,
-	)
 
 	//HTTP Server
 	server := &http.Server{

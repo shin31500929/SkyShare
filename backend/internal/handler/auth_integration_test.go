@@ -64,10 +64,13 @@ func setupAuthIntegrationTest(t *testing.T) *authIntegrationFixture {
 		}
 	})
 
+	secret := "01234567890123456789012345678901"
+
 	// JWTManagerを作成
 	jwtManager, err := auth.NewJWTManager(
-		"01234567890123456789012345678901",
-		"skyshare-auth-integration-test",
+		secret,
+		"skyshare-test",
+		"skyshare-api",
 		15*time.Minute,
 	)
 	if err != nil {
