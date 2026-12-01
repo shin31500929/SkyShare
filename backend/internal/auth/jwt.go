@@ -3,6 +3,7 @@ package auth
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5" //JWTの生成・署名・検証
@@ -34,9 +35,13 @@ func NewJWTManager(
 		return nil, errors.New("JWT secret must be at least 32 bytes")
 	}
 
-	if issuer == "" { //発行者がから文字ならエラーを返す
-		return nil, errors.New("JWT issuer is required")
-	}
+if strings.TrimSpace(issuer) == "" {
+    return nil, errors.New("JWT issuer is required")
+}
+
+if strings.TrimSpace(audience) == "" {
+    return nil, errors.New("JWT audience is required")
+}
 
 	if audience == "" { //対象者が空文字ならエラーを返す
 		return nil, errors.New("JWT audience is required")
@@ -56,6 +61,10 @@ func NewJWTManager(
 
 // GenerateAccessToken関数（JWTを生成する）
 func (m *JWTManager) GenerateAccessToken(userID string) (string, error) {
+    if strings.TrimSpace(userID) == "" {
+        return "", errors.New("user ID is required")
+    }
+	
 	now := time.Now()
 
 	claims := Claims{

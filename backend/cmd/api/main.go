@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -98,6 +100,8 @@ func run() error {
 	// Gin
 	router := gin.Default() //Ginの初期化
 
+	router.Use(maxRequestBodySize(1 << 20))
+
 	// Health check
 	router.GET("/health", func(c *gin.Context) {
 		//3秒のタイムアウトを設定
@@ -133,11 +137,7 @@ func run() error {
 	router.POST("/auth/logout", authHandler.Logout)
 
 	//HTTP Server
-	server := &http.Server{
-		Addr:              ":8080",
-		Handler:           router,
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+	server := newHTTPServer(":8080", router)
 
 	// サーバーを別のgoroutineで起動
 	serverErrors := make(chan error, 1)
@@ -197,4 +197,63 @@ func durationFromEnv(name string, fallback time.Duration) (time.Duration, error)
 		return 0, fmt.Errorf("%s must be a positive duration", name)
 	}
 	return duration, nil
+}
+
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+}
+
+func maxRequestBodySize(maxBytes int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request.Body == nil {
+			c.Next()
+			return
+		}
+
+		body := c.Request.Body
+
+		// リクエストボディのサイズを制限して読み込む
+		limitedBody := http.MaxBytesReader(
+			c.Writer,
+			body,
+			maxBytes,
+		)
+
+		data, err := io.ReadAll(limitedBody)
+		body.Close()
+
+		if err != nil {
+			var maxBytesErr *http.MaxBytesError
+
+			if errors.As(err, &maxBytesErr) {
+				c.AbortWithStatusJSON(
+					http.StatusRequestEntityTooLarge,
+					gin.H{
+						"error": "request body too large",
+					},
+				)
+				return
+			}
+
+			c.AbortWithStatusJSON(
+				http.StatusBadRequest,
+				gin.H{
+					"error": "failed to read request body",
+				},
+			)
+			return
+		}
+
+		// 読み込んだボディを後続のハンドラーで再利用できるようにする
+		c.Request.Body = io.NopCloser(bytes.NewReader(data))
+
+		c.Next()
+	}
 }
