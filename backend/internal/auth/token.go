@@ -1,10 +1,10 @@
 package auth
 
 import (
-	"crypto/rand"//乱数生成
-	"crypto/sha256"//SHA-256によるハッシュ化
-	"encoding/base64"//Bas64形式への変換
-	"errors"//エラーの生成
+	"crypto/rand"     //乱数生成
+	"crypto/sha256"   //SHA-256によるハッシュ化
+	"encoding/base64" //Bas64形式への変換
+	"errors"          //エラーの生成
 )
 
 var ErrInvalidRefreshToken = errors.New("invalid refresh token")
@@ -12,7 +12,7 @@ var ErrInvalidRefreshToken = errors.New("invalid refresh token")
 // GenerateRefreshToken generates a cryptographically secure refresh token.
 func GenerateRefreshToken() (string, error) {
 	//RefreshTokenの生成
-	randomBytes := make([]byte, 32)//32バイトの乱数
+	randomBytes := make([]byte, 32) //32バイトの乱数
 
 	if _, err := rand.Read(randomBytes); err != nil {
 		return "", err
@@ -22,7 +22,7 @@ func GenerateRefreshToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(randomBytes), nil
 }
 
-//RefreshTokenの検証とハッシュ化
+// RefreshTokenの検証とハッシュ化
 func HashRefreshToken(rawToken string) ([]byte, error) {
 
 	//入力されたトークンをデコードし、32バイトであることを確認

@@ -21,7 +21,7 @@ type Claims struct {
 type JWTManager struct {
 	secret    []byte        //JWTの署名に使用する秘密鍵
 	issuer    string        //JWTの発行者
-	audience  string		//JWTの対象者
+	audience  string        //JWTの対象者
 	accessTTL time.Duration //アクセストークンの有効期限
 }
 
@@ -35,13 +35,13 @@ func NewJWTManager(
 		return nil, errors.New("JWT secret must be at least 32 bytes")
 	}
 
-if strings.TrimSpace(issuer) == "" {
-    return nil, errors.New("JWT issuer is required")
-}
+	if strings.TrimSpace(issuer) == "" {
+		return nil, errors.New("JWT issuer is required")
+	}
 
-if strings.TrimSpace(audience) == "" {
-    return nil, errors.New("JWT audience is required")
-}
+	if strings.TrimSpace(audience) == "" {
+		return nil, errors.New("JWT audience is required")
+	}
 
 	if audience == "" { //対象者が空文字ならエラーを返す
 		return nil, errors.New("JWT audience is required")
@@ -61,17 +61,17 @@ if strings.TrimSpace(audience) == "" {
 
 // GenerateAccessToken関数（JWTを生成する）
 func (m *JWTManager) GenerateAccessToken(userID string) (string, error) {
-    if strings.TrimSpace(userID) == "" {
-        return "", errors.New("user ID is required")
-    }
-	
+	if strings.TrimSpace(userID) == "" {
+		return "", errors.New("user ID is required")
+	}
+
 	now := time.Now()
 
 	claims := Claims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    m.issuer,                                 //JWTの発行者を設定
-			Subject:   userID, 									 //JWTの対象となるユーザーIDを設定
-			Audience:  jwt.ClaimStrings{m.audience},			 //JWTの対象者を設定                                  //JWTの対象となるユーザーIDを設定
+			Subject:   userID,                                   //JWTの対象となるユーザーIDを設定
+			Audience:  jwt.ClaimStrings{m.audience},             //JWTの対象者を設定                                  //JWTの対象となるユーザーIDを設定
 			IssuedAt:  jwt.NewNumericDate(now),                  //JWTを発行した時刻
 			ExpiresAt: jwt.NewNumericDate(now.Add(m.accessTTL)), //JWTの有効期限を設定
 		},
@@ -103,7 +103,7 @@ func (m *JWTManager) ValidateAccessToken(tokenString string) (string, error) {
 		},
 		jwt.WithValidMethods([]string{"HS256"}), //WithValidMethods：許可する署名アルゴリズムを制限
 		jwt.WithIssuer(m.issuer),                //WithIssuer：発行者が正しいか確認
-		jwt.WithAudience(m.audience),			 //WithAudience：対象者が正しいか確認
+		jwt.WithAudience(m.audience),            //WithAudience：対象者が正しいか確認
 		jwt.WithExpirationRequired(),            //WithWxpirationRequired：有効期限の設定を必須にする
 		jwt.WithIssuedAt(),                      //WithIssuedAt；発行時刻の設定を必須にする（未来に設定されたJWTを拒否する）
 	)
