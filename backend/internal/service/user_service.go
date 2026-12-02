@@ -3,14 +3,11 @@ package service
 import (
 	"context" //処理の制御
 	"fmt"     //文字列・エラー生成
-	"regexp"  //正規表現による入力チェック
 	"strings" //文字列の操作
 	"unicode/utf8"
 
 	"skyshare/internal/model"
 )
-
-var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_]{3,30}$`) //ユーザー名の形式を検証するための正規表現
 
 //UserService構造体
 
@@ -36,14 +33,15 @@ func (s *UserService) CreateUser(ctx context.Context, user *model.User) error {
 	}
 
 	//TrimSpaceで前後の空白を削除
-	user.Username = strings.TrimSpace(user.Username)
 	user.DisplayName = strings.TrimSpace(user.DisplayName)
 	user.Bio = strings.TrimSpace(user.Bio)
 
-	//正規表現に一致するか判定
-	if !usernamePattern.MatchString(user.Username) {
-		return fmt.Errorf("%w: username must be 3-30 characters and contain only letters, numbers, and underscores", ErrInvalidInput)
+	//ユーザー名の正規化
+	username, err := normalizeUsername(user.Username)
+	if err != nil {
+		return err
 	}
+	user.Username = username
 
 	//表示名がから出ないか確認
 	if user.DisplayName == "" {
