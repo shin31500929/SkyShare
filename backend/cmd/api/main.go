@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"skyshare/internal/auth"
 	"skyshare/internal/database"
 	"skyshare/internal/handler"
+	"skyshare/internal/middleware"
 	"skyshare/internal/repository"
 	"skyshare/internal/service"
 )
@@ -97,8 +99,21 @@ func run() error {
 	}
 	authHandler := handler.NewAuthHandler(authService)
 
+	// CORS configuration
+	allowedOrigins := strings.Split(
+		os.Getenv("CORS_ALLOWED_ORIGINS"),
+		",",
+	)
+
+	corsMiddleware, err := middleware.NewCORSMiddleware(allowedOrigins)
+	if err != nil {
+		return fmt.Errorf("CORS initialization failed: %w", err)
+	}
+
 	// Gin
 	router := gin.Default() //Ginの初期化
+
+	router.Use(corsMiddleware)
 
 	router.Use(maxRequestBodySize(1 << 20))
 
