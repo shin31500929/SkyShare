@@ -99,22 +99,43 @@ func run() error {
 	}
 	authHandler := handler.NewAuthHandler(authService)
 
-	// CORS configuration
-	allowedOrigins := strings.Split(
-		os.Getenv("CORS_ALLOWED_ORIGINS"),
-		",",
+	// OAuth Registration
+	oauthRegistrationRepository := repository.NewOAuthRegistrationRepository(pool)
+
+	oauthRegistrationService, err := service.NewOAuthRegistrationService(
+		oauthRegistrationRepository,
+	)
+	if err != nil {
+		return fmt.Errorf("OAuth registration service initialization failed: %w", err)
+	}
+
+	oauthRegistrationHandler := handler.NewOAuthRegistrationHandler(
+		oauthRegistrationService,
+		authService,
 	)
 
-	corsMiddleware, err := middleware.NewCORSMiddleware(allowedOrigins)
-	if err != nil {
-		return fmt.Errorf("CORS initialization failed: %w", err)
+	// CORS configuration
+	var corsMiddleware gin.HandlerFunc
+
+	corsOriginsEnv := strings.TrimSpace(
+		os.Getenv("CORS_ALLOWED_ORIGINS"),
+	)
+
+	if corsOriginsEnv != "" {
+		allowedOrigins := strings.Split(corsOriginsEnv, ",")
+
+		corsMiddleware, err = middleware.NewCORSMiddleware(allowedOrigins)
+		if err != nil {
+			return fmt.Errorf("CORS initialization failed: %w", err)
+		}
 	}
 
 	// Gin
 	router := gin.Default() //Ginの初期化
 
-	router.Use(corsMiddleware)
-
+	if corsMiddleware != nil {
+		router.Use(corsMiddleware)
+	}
 	router.Use(maxRequestBodySize(1 << 20))
 
 	// Health check
@@ -150,6 +171,9 @@ func run() error {
 	// Auth routes
 	router.POST("/auth/refresh", authHandler.Refresh)
 	router.POST("/auth/logout", authHandler.Logout)
+
+	// OAuth Registration routes
+	router.POST("/auth/oauth/complete", oauthRegistrationHandler.Complete)
 
 	//HTTP Server
 	server := newHTTPServer(":8080", router)
