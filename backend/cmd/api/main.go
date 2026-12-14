@@ -21,6 +21,7 @@ import (
 	"skyshare/internal/database"
 	"skyshare/internal/handler"
 	"skyshare/internal/middleware"
+	"skyshare/internal/oauth"
 	"skyshare/internal/repository"
 	"skyshare/internal/service"
 )
@@ -99,6 +100,22 @@ func run() error {
 	}
 	authHandler := handler.NewAuthHandler(authService)
 
+	// OAuth providers (Google / Apple / X)
+	oauthProviders, err := oauthProvidersFromEnv()
+	if err != nil {
+		return fmt.Errorf("OAuth provider initialization failed: %w", err)
+	}
+	if len(oauthProviders) == 0 {
+		log.Println("Warning: no OAuth provider is configured; login is disabled")
+	}
+
+	identityRepository := repository.NewIdentityRepository(pool)
+	oauthService, err := service.NewOAuthService(oauthProviders, identityRepository, authService)
+	if err != nil {
+		return fmt.Errorf("OAuth service initialization failed: %w", err)
+	}
+	oauthHandler := handler.NewOAuthHandler(oauthService)
+
 	// CORS configuration
 	allowedOrigins := strings.Split(
 		os.Getenv("CORS_ALLOWED_ORIGINS"),
@@ -143,13 +160,12 @@ func run() error {
 		})
 	})
 
-	// User routes
-	router.POST("/users", userHandler.CreateUser)
-	router.GET("/users/:id", userHandler.GetUser)
-
-	// Auth routes
-	router.POST("/auth/refresh", authHandler.Refresh)
-	router.POST("/auth/logout", authHandler.Logout)
+	registerRoutes(router, routeHandlers{
+		user:         userHandler,
+		auth:         authHandler,
+		oauth:        oauthHandler,
+		authRequired: middleware.AuthRequired(jwtManager),
+	})
 
 	//HTTP Server
 	server := newHTTPServer(":8080", router)
@@ -199,6 +215,71 @@ func run() error {
 	}
 
 	return nil
+}
+
+type routeHandlers struct {
+	user         *handler.UserHandler
+	auth         *handler.AuthHandler
+	oauth        *handler.OAuthHandler
+	authRequired gin.HandlerFunc
+}
+
+// APIのルーティングを登録する
+// ユーザーの作成はOAuthログイン（初回）で行うため、POST /users は公開しない
+func registerRoutes(router *gin.Engine, h routeHandlers) {
+	// Public routes
+	router.GET("/users/:id", h.user.GetUser)
+
+	// Auth routes
+	router.POST("/auth/oauth/:provider", h.oauth.Login)
+	router.POST("/auth/refresh", h.auth.Refresh)
+	router.POST("/auth/logout", h.auth.Logout)
+
+	// Authenticated routes
+	authenticated := router.Group("/", h.authRequired)
+	authenticated.GET("/auth/me", h.user.Me)
+}
+
+// 環境変数から有効なOAuthプロバイダーを生成する（未設定のプロバイダーは無効）
+func oauthProvidersFromEnv() ([]oauth.Provider, error) {
+	var providers []oauth.Provider
+
+	if ids := listFromEnv("GOOGLE_CLIENT_IDS"); len(ids) > 0 {
+		p, err := oauth.NewGoogleProvider(ids, nil)
+		if err != nil {
+			return nil, err
+		}
+		providers = append(providers, p)
+	}
+
+	if ids := listFromEnv("APPLE_CLIENT_IDS"); len(ids) > 0 {
+		p, err := oauth.NewAppleProvider(ids, nil)
+		if err != nil {
+			return nil, err
+		}
+		providers = append(providers, p)
+	}
+
+	if clientID := strings.TrimSpace(os.Getenv("X_CLIENT_ID")); clientID != "" {
+		p, err := oauth.NewXProvider(clientID, os.Getenv("X_CLIENT_SECRET"), nil)
+		if err != nil {
+			return nil, err
+		}
+		providers = append(providers, p)
+	}
+
+	return providers, nil
+}
+
+// カンマ区切りの環境変数を空要素を除いたスライスにする
+func listFromEnv(name string) []string {
+	var values []string
+	for _, v := range strings.Split(os.Getenv(name), ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			values = append(values, v)
+		}
+	}
+	return values
 }
 
 func durationFromEnv(name string, fallback time.Duration) (time.Duration, error) {
