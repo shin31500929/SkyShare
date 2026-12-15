@@ -1,0 +1,112 @@
+// 投稿API（/posts, /uploads/presigned-url）と画像アップロード
+
+import { ApiError } from '../auth/authApi';
+import type { AuthorizedRequest } from '../auth/AuthProvider';
+import type { CreatePostInput, PickedImage, Post, PostList, UploadUrl } from './types';
+
+/** サーバーが受け付ける画像の種類と上限（backend の service/post_service.go と合わせる） */
+export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_CAPTION_LENGTH = 500;
+
+export function listPosts(req: AuthorizedRequest, cursor?: string | null): Promise<PostList> {
+  const params = new URLSearchParams({ limit: '20' });
+  if (cursor) params.set('cursor', cursor);
+  return req<PostList>(`/posts?${params.toString()}`);
+}
+
+export function deletePost(req: AuthorizedRequest, id: string): Promise<void> {
+  return req<void>(`/posts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+function createUploadUrl(req: AuthorizedRequest, contentType: string, sizeBytes: number): Promise<UploadUrl> {
+  return req<UploadUrl>('/uploads/presigned-url', {
+    method: 'POST',
+    body: JSON.stringify({ content_type: contentType, size_bytes: sizeBytes }),
+  });
+}
+
+function createPost(req: AuthorizedRequest, input: CreatePostInput): Promise<Post> {
+  return req<Post>('/posts', { method: 'POST', body: JSON.stringify(input) });
+}
+
+/** 署名付きURLへ画像を直接アップロードする（APIサーバーは経由しない） */
+async function uploadBlob(upload: UploadUrl, blob: Blob): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(upload.upload_url, {
+      method: upload.method,
+      headers: upload.headers,
+      body: blob,
+    });
+  } catch {
+    throw new Error('画像をアップロードできませんでした。通信状況を確認してください。');
+  }
+  if (!response.ok) {
+    throw new Error(`画像のアップロードに失敗しました (${response.status})`);
+  }
+}
+
+/** 端末の画像URIから中身を読み込む */
+async function readImage(uri: string): Promise<Blob> {
+  const response = await fetch(uri);
+  if (!response.ok) {
+    throw new Error('画像を読み込めませんでした。');
+  }
+  return response.blob();
+}
+
+export interface PublishParams {
+  image: PickedImage;
+  caption: string;
+  capturedAt: Date;
+  location: { latitude: number; longitude: number } | null;
+}
+
+/** 画像をアップロードしてから投稿する */
+export async function publishPost(req: AuthorizedRequest, params: PublishParams): Promise<Post> {
+  const blob = await readImage(params.image.uri);
+  const contentType = params.image.mimeType || blob.type;
+
+  if (!(ALLOWED_IMAGE_TYPES as readonly string[]).includes(contentType)) {
+    throw new Error('JPEG・PNG・WebP の画像を選んでください。');
+  }
+  if (blob.size > MAX_IMAGE_BYTES) {
+    throw new Error('画像が大きすぎます（10MBまで）。');
+  }
+
+  // 1. アップロード先を発行してもらう → 2. 画像をPUT → 3. 投稿を作成
+  const upload = await createUploadUrl(req, contentType, blob.size);
+  await uploadBlob(upload, blob);
+
+  return createPost(req, {
+    image_key: upload.object_key,
+    caption: params.caption.trim(),
+    captured_at: params.capturedAt.toISOString(),
+    ...(params.location ?? {}),
+  });
+}
+
+/** 投稿まわりのエラーを画面表示用の日本語にする */
+export function toPostErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    switch (err.status) {
+      case 0:
+      case 401:
+        return err.message;
+      case 400:
+        return `入力内容を確認してください（${err.message}）`;
+      case 403:
+        return 'この操作はできません。';
+      case 404:
+        return '投稿が見つかりませんでした。';
+      case 409:
+        return 'この画像はすでに投稿されています。';
+      case 422:
+        return '画像のアップロードが完了していません。もう一度お試しください。';
+      default:
+        return `${fallback} (${err.status})`;
+    }
+  }
+  return err instanceof Error ? err.message : fallback;
+}

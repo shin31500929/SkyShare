@@ -26,7 +26,20 @@
     "plugins": [
       "expo-router",
       "expo-web-browser",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "投稿する空の写真を選ぶために写真へのアクセスを使います。",
+          "cameraPermission": "空の写真を撮影して投稿するためにカメラを使います。"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "投稿した空の写真に撮影場所を付けるために現在地を使います。"
+        }
+      ]
     ],
     "scheme": "skyshare",
     "experiments": {

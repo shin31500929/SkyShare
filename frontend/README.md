@@ -59,11 +59,21 @@ Expo（React Native + TypeScript）のアプリです。iOS / Android / Web で�
 - Webではログイン画面をポップアップで開きます。ポップアップがブロックされた場合はブラウザの設定で許可してください。
 - アクセストークンはメモリだけに保持し、リフレッシュトークンを端末（ネイティブは SecureStore、Web は localStorage）に保存して起動時にセッションを復元します。
 
+## 空の写真を投稿する
+
+- トップ画面（`src/app/index.tsx`）がみんなの新着投稿のタイムラインです。右上の「＋ 投稿」から投稿画面（`src/app/post/new.tsx`）を開きます。
+- Webではファイルを選び、アプリではカメラで撮影（ライブラリからも選択可）します。JPEG・PNG・WebP、10MBまで。
+- 「位置情報を付ける」をONにすると現在地を付けて投稿します。正確な位置は自分にだけ表示されます。
+- 画像はAPIから発行されたアップロード先へ直接送り、その後 `POST /posts` で投稿します（`src/features/posts/postsApi.ts`）。
+- 自分の投稿は「削除」→「削除する」で消せます。
+- アクセストークンが切れていたら自動で更新して再試行します（`AuthProvider` の `authorizedRequest`）。
+
 ## 未対応
 
 - アプリ（iOS / Android）版のGoogleログイン（`@react-native-google-signin/google-signin` などで別途対応予定）
 - アプリ版のXログインは `skyshare://` スキームを使うため、Expo Go ではなく開発ビルド（`npx expo run:ios` など）が必要です
-- `src/features/sky-capture/` の撮影機能はまだ画面に組み込んでいません
+- `src/features/sky-capture/` の撮影機能（VisionCamera・色抽出）はまだ画面に組み込んでいません。今の投稿画面は `expo-image-picker` で撮影・選択します
+- 時間枠（早朝・昼・夕方・夜）の判定と前後2時間の投稿制限、天気の付与
 
 ## コマンド
 

@@ -1,0 +1,169 @@
+import { useState } from 'react';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { colors } from '../../../shared/theme/colors';
+import { formatPostTime } from '../../../shared/utils/formatTime';
+import type { Post } from '../types';
+
+interface Props {
+  post: Post;
+  /** 自分の投稿の削除。失敗したらエラーメッセージを返す */
+  onDelete?: (id: string) => Promise<string | null>;
+}
+
+export function PostCard({ post, onDelete }: Props) {
+  // 削除は「削除」→「削除する」の2段階で確認する（Webでも同じ動きにするため Alert は使わない）
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const name = post.author.display_name || post.author.username;
+
+  const handleDelete = async () => {
+    if (!onDelete) return;
+    setDeleting(true);
+    setError(null);
+    const message = await onDelete(post.id);
+    // 成功したらカードごと消えるので、失敗時だけ状態を戻す
+    if (message) {
+      setError(message);
+      setDeleting(false);
+      setConfirming(false);
+    }
+  };
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.header}>
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{name.slice(0, 1)}</Text>
+        </View>
+        <View style={styles.headerText}>
+          <Text style={styles.name} numberOfLines={1}>
+            {name}
+          </Text>
+          <Text style={styles.meta} numberOfLines={1}>
+            @{post.author.username} · {formatPostTime(post.created_at)}
+          </Text>
+        </View>
+      </View>
+
+      <Image
+        source={{ uri: post.image_url }}
+        style={styles.image}
+        resizeMode="cover"
+        accessibilityLabel={post.caption ? `空の写真：${post.caption}` : `${name}さんの空の写真`}
+      />
+
+      {post.caption ? <Text style={styles.caption}>{post.caption}</Text> : null}
+
+      {post.is_mine && onDelete ? (
+        <View style={styles.actions}>
+          {post.location ? <Text style={styles.meta}>📍 位置情報つき（あなたにだけ表示）</Text> : <View />}
+          {deleting ? (
+            <ActivityIndicator color={colors.error} />
+          ) : confirming ? (
+            <View style={styles.confirmRow}>
+              <Pressable accessibilityRole="button" onPress={() => setConfirming(false)} style={styles.textButton}>
+                <Text style={styles.cancelText}>キャンセル</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={handleDelete} style={styles.textButton}>
+                <Text style={styles.deleteText}>削除する</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable accessibilityRole="button" onPress={() => setConfirming(true)} style={styles.textButton}>
+              <Text style={styles.deleteText}>削除</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : null}
+
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+    paddingBottom: 12,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+  },
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.sky,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 16,
+  },
+  headerText: {
+    flex: 1,
+  },
+  name: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  meta: {
+    fontSize: 12,
+    color: colors.subText,
+  },
+  image: {
+    width: '100%',
+    aspectRatio: 4 / 5,
+    backgroundColor: colors.border,
+  },
+  caption: {
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    fontSize: 15,
+    lineHeight: 22,
+    color: colors.text,
+  },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingTop: 6,
+  },
+  confirmRow: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  textButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+  },
+  deleteText: {
+    color: colors.error,
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  cancelText: {
+    color: colors.subText,
+    fontSize: 14,
+  },
+  error: {
+    color: colors.error,
+    fontSize: 13,
+    paddingHorizontal: 12,
+    paddingTop: 4,
+  },
+});
