@@ -256,6 +256,10 @@ func toPostResponse(view *service.PostView, viewerID string) dto.PostResponse {
 		slot, date := post.TimeSlot, post.SlotDate
 		res.TimeSlot, res.SlotDate = &slot, &date
 	}
+	if post.TimeZone != "" {
+		tz := post.TimeZone
+		res.TimeZone = &tz
+	}
 	res.SunriseAt, res.SunsetAt = post.SunriseAt, post.SunsetAt
 	if post.Weather != nil {
 		res.Weather = &dto.WeatherResponse{

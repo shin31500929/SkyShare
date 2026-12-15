@@ -18,6 +18,8 @@ export interface Post {
   /** 時間帯（この機能より前の投稿は null） */
   time_slot: TimeSlot | null;
   slot_date: string | null;
+  /** 撮影地のタイムゾーン（IANA名） */
+  time_zone: string | null;
   /** 撮影地のその日の日の出・日の入り */
   sunrise_at: string | null;
   sunset_at: string | null;

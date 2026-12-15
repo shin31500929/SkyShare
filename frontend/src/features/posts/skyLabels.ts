@@ -25,8 +25,15 @@ export function weatherLabel(code: number): { label: string; emoji: string } {
   return { label: '不明', emoji: '🌈' };
 }
 
-/** 時刻を「16:29」の形にする（端末のタイムゾーン） */
-export function formatClock(iso: string): string {
+/** 時刻を「16:29」の形にする。timeZone を渡すとその地域の時刻（撮影地の日の出など）、無ければ端末の時刻 */
+export function formatClock(iso: string, timeZone?: string | null): string {
   const d = new Date(iso);
+  if (timeZone) {
+    try {
+      return new Intl.DateTimeFormat('ja-JP', { hour: 'numeric', minute: '2-digit', timeZone }).format(d);
+    } catch {
+      // 知らないタイムゾーンなら端末の時刻で表示する
+    }
+  }
   return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
 }

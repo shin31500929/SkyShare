@@ -96,7 +96,7 @@ Every post gets a time slot, judged from `captured_at`, the location and the dev
 - Weather (WMO code, temperature, cloud cover) comes from [Open-Meteo](https://open-meteo.com/) (no API key; the free tier is for non-commercial use).
   It is best-effort: if it fails, the post is created without weather. `WEATHER_PROVIDER=off` disables it.
 
-Posts now include `time_slot`, `slot_date`, `sunrise_at`, `sunset_at` and `weather` (`{"code", "temperature_c", "cloud_cover"}` or `null`).
+Posts now include `time_slot`, `slot_date`, `time_zone`, `sunrise_at`, `sunset_at` and `weather` (`{"code", "temperature_c", "cloud_cover"}` or `null`).
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |

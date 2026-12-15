@@ -102,9 +102,9 @@ function SkyTags({ post }: { post: Post }) {
   // 早朝なら日の出、夕方なら日の入りの時刻を添える
   const sunTime =
     post.time_slot === 'morning' && post.sunrise_at
-      ? `日の出 ${formatClock(post.sunrise_at)}`
+      ? `日の出 ${formatClock(post.sunrise_at, post.time_zone)}`
       : post.time_slot === 'evening' && post.sunset_at
-        ? `日の入り ${formatClock(post.sunset_at)}`
+        ? `日の入り ${formatClock(post.sunset_at, post.time_zone)}`
         : null;
 
   if (!slot && !weather) return null;

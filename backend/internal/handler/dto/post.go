@@ -50,6 +50,8 @@ type PostResponse struct {
 	// 時間帯（morning / day / evening / night）。この機能より前の投稿は null
 	TimeSlot *string `json:"time_slot"`
 	SlotDate *string `json:"slot_date"`
+	// 撮影地のタイムゾーン（IANA名）。日の出・日の入りなどを撮影地の時刻で表示するのに使う
+	TimeZone *string `json:"time_zone"`
 	// 撮影地のその日の日の出・日の入り
 	SunriseAt *time.Time `json:"sunrise_at"`
 	SunsetAt  *time.Time `json:"sunset_at"`

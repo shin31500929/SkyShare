@@ -174,7 +174,7 @@ func TestPostFlow_PostgreSQLIntegration(t *testing.T) {
 		t.Fatalf("unexpected created post: %+v", first)
 	}
 	// 時間帯・天気・日の出/日の入りが付く（日の出・日の入りの前後15分なら早朝・夕方になる）
-	if first.TimeSlot == nil || first.SlotDate == nil || first.SunriseAt == nil || first.SunsetAt == nil {
+	if first.TimeSlot == nil || first.SlotDate == nil || first.SunriseAt == nil || first.SunsetAt == nil || first.TimeZone == nil || *first.TimeZone != "Asia/Tokyo" {
 		t.Fatalf("time slot should be attached: %+v", first)
 	}
 	if first.Weather == nil || first.Weather.Code != 2 || first.Weather.TemperatureC != 8.5 || first.Weather.CloudCover != 40 {
