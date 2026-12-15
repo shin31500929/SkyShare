@@ -92,8 +92,10 @@ func (p *XProvider) exchangeCode(ctx context.Context, credential Credential) (st
 	case resp.StatusCode >= 500:
 		return "", fmt.Errorf("%w: token endpoint returned %d", ErrProviderUnavailable, resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
-		// 不正・使用済み・期限切れの認可コード
-		return "", fmt.Errorf("%w: token exchange rejected (%d)", ErrInvalidCredential, resp.StatusCode)
+		// 不正・使用済み・期限切れの認可コード、redirect_uri不一致、クライアント認証の失敗など
+		// Xが返す error / error_description（トークンは含まれない）を原因の調査用に残す
+		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return "", fmt.Errorf("%w: token exchange rejected (%d): %s", ErrInvalidCredential, resp.StatusCode, strings.TrimSpace(string(detail)))
 	}
 
 	var body struct {
