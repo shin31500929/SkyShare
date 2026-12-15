@@ -4,6 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 
 import { AuthProvider } from '../features/auth/AuthProvider';
+import { PushRegistration } from '../features/notifications/PushRegistration';
 import { CenteredMessage } from '../shared/components/CenteredMessage';
 
 // Webでログイン用ポップアップがリダイレクトで戻ってきたとき、結果を元のウィンドウに渡す
@@ -18,6 +19,7 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <StatusBar style="dark" />
+      <PushRegistration />
       <Stack screenOptions={{ headerShown: false }} />
     </AuthProvider>
   );

@@ -104,7 +104,29 @@ Posts now include `time_slot`, `slot_date`, `time_zone`, `sunrise_at`, `sunset_a
 | GET | `/settings/notifications` | Bearer | `{"time_slots": true}` (default on) |
 | PATCH | `/settings/notifications` | Bearer | `{"time_slots": false}` to turn time-slot notifications off |
 
-(Push delivery itself is not implemented yet; this only stores the setting.)
+### Push notifications
+
+The API server checks every minute whether a time slot has just started for each registered device, and sends a push
+through the [Expo Push API](https://docs.expo.dev/push-notifications/sending-notifications/):
+sunrise/sunset 15 minutes before, day/night at their random time. Each user gets one notification per slot and date
+(recorded in `notification_deliveries`, so several API servers do not double-send). Users who turned `time_slots` off
+get nothing. Tokens that Expo reports as `DeviceNotRegistered` are deleted.
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| PUT | `/devices/push-token` | Bearer | `{"token": "ExponentPushToken[...]", "platform": "ios" \| "android", "time_zone": "Asia/Tokyo", "latitude": 35.68, "longitude": 139.77}` → 204. Location is optional and stored rounded to 2 decimals (~1 km) |
+| DELETE | `/devices/push-token` | Bearer | `{"token": "..."}` → 204 (on logout) |
+
+Env: `PUSH_NOTIFICATIONS=off` disables sending, `EXPO_ACCESS_TOKEN` is needed only if "Enhanced push security" is on in Expo.
+
+The app side needs an EAS project ID (`npx eas-cli init` writes it to `app.json`) and a development or production build
+(push notifications do not work on the web, and not in Expo Go on Android).
+
+Apply the new migration to existing databases:
+
+```sh
+psql "$DATABASE_URL" -f backend/migrations/000007_push_devices.up.sql
+```
 
 Apply the new migration to existing databases:
 

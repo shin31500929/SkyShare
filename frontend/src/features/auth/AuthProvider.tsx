@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { ApiError, fetchMe, loginWithOAuth, logout as logoutApi, refreshTokens, request } from './authApi';
+import { unregisterPush } from '../notifications/push';
 import { clearRefreshToken, loadRefreshToken, saveRefreshToken } from './tokenStorage';
 import type { OAuthCredential, TokenPair, User } from './types';
 
@@ -102,6 +103,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    // この端末に通知が届かないようにしてから（ログイン中のトークンが必要）
+    if (accessTokenRef.current) {
+      const token = accessTokenRef.current;
+      await unregisterPush((path, init = {}) =>
+        request(path, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } }),
+      );
+    }
     const refreshToken = await loadRefreshToken();
     if (refreshToken) {
       // サーバー側の失効に失敗しても、端末からは必ずログアウトする

@@ -44,7 +44,8 @@
         {
           "locationWhenInUsePermission": "投稿した空の写真に撮影場所を付けるために現在地を使います。"
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "scheme": "skyshare",
     "experiments": {
