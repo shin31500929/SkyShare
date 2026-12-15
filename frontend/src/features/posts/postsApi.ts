@@ -2,7 +2,29 @@
 
 import { ApiError } from '../auth/authApi';
 import type { AuthorizedRequest } from '../auth/AuthProvider';
-import type { CreatePostInput, PickedImage, Post, PostList, UploadUrl } from './types';
+import type { CreatePostInput, PickedImage, Post, PostList, TimeSlotStatus, UploadUrl } from './types';
+
+/** 端末のタイムゾーン（IANA名）。取れなければ日本時間 */
+export function deviceTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Tokyo';
+  } catch {
+    return 'Asia/Tokyo';
+  }
+}
+
+/** 今が投稿できる時間帯か、次はいつかを聞く */
+export function getCurrentTimeSlot(
+  req: AuthorizedRequest,
+  location: { latitude: number; longitude: number } | null,
+): Promise<TimeSlotStatus> {
+  const params = new URLSearchParams({ time_zone: deviceTimeZone() });
+  if (location) {
+    params.set('latitude', String(location.latitude));
+    params.set('longitude', String(location.longitude));
+  }
+  return req<TimeSlotStatus>(`/time-slots/current?${params.toString()}`);
+}
 
 /** サーバーが受け付ける画像の種類と上限（backend の service/post_service.go と合わせる） */
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
@@ -93,6 +115,7 @@ export async function publishPost(req: AuthorizedRequest, params: PublishParams)
     image_key: upload.object_key,
     caption: params.caption.trim(),
     captured_at: params.capturedAt.toISOString(),
+    time_zone: deviceTimeZone(),
     ...(params.location ?? {}),
   });
 }
@@ -113,6 +136,9 @@ export function toPostErrorMessage(err: unknown, fallback: string): string {
       case 409:
         return 'この画像はすでに投稿されています。';
       case 422:
+        if (err.code === 'outside_time_slot') {
+          return '今は投稿できる時間帯ではありません。日の出・日の入りの前後15分か、昼・夜の通知から2時間のあいだに投稿してください。';
+        }
         return '画像のアップロードが完了していません。もう一度お試しください。';
       default:
         return `${fallback} (${err.status})`;

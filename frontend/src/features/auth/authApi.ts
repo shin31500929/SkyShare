@@ -7,6 +7,8 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    /** サーバーが返すエラーの種類（例：outside_time_slot） */
+    public readonly code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -28,8 +30,8 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   }
 
   if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new ApiError(response.status, body?.error ?? `リクエストに失敗しました (${response.status})`);
+    const body = (await response.json().catch(() => null)) as { error?: string; code?: string } | null;
+    throw new ApiError(response.status, body?.error ?? `リクエストに失敗しました (${response.status})`, body?.code);
   }
 
   if (response.status === 204) {

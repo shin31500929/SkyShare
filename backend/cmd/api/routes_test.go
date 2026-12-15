@@ -48,6 +48,18 @@ func (stubPostService) ListFeed(context.Context, string, string, int) (*service.
 	return &service.PostPage{}, nil
 }
 func (stubPostService) DeletePost(context.Context, string, string) error { return nil }
+func (stubPostService) CurrentTimeSlot(context.Context, *float64, *float64, string) (*service.TimeSlotStatus, error) {
+	return &service.TimeSlotStatus{}, nil
+}
+
+type stubNotificationService struct{}
+
+func (stubNotificationService) GetSettings(context.Context, string) (model.NotificationSettings, error) {
+	return model.DefaultNotificationSettings(), nil
+}
+func (stubNotificationService) UpdateSettings(context.Context, string, service.UpdateNotificationSettingsInput) (model.NotificationSettings, error) {
+	return model.DefaultNotificationSettings(), nil
+}
 
 type stubFollowService struct{}
 
@@ -95,6 +107,7 @@ func TestRegisterRoutes(t *testing.T) {
 		oauth:        handler.NewOAuthHandler(stubOAuthService{}),
 		post:         handler.NewPostHandler(stubPostService{}),
 		follow:       handler.NewFollowHandler(stubFollowService{}),
+		notification: handler.NewNotificationHandler(stubNotificationService{}),
 		authRequired: middleware.AuthRequired(jwtManager),
 	})
 
@@ -136,6 +149,12 @@ func TestRegisterRoutes(t *testing.T) {
 		{"unfollow with valid token", http.MethodDelete, "/users/" + otherID + "/follow", token, http.StatusOK},
 		{"followers with valid token", http.MethodGet, "/users/" + otherID + "/followers", token, http.StatusOK},
 		{"following with valid token", http.MethodGet, "/users/" + otherID + "/following", token, http.StatusOK},
+		{"time slot requires authentication", http.MethodGet, "/time-slots/current", "", http.StatusUnauthorized},
+		{"time slot with valid token", http.MethodGet, "/time-slots/current?latitude=35.6&longitude=139.7&time_zone=Asia/Tokyo", token, http.StatusOK},
+		{"time slot rejects bad latitude", http.MethodGet, "/time-slots/current?latitude=abc&longitude=139.7", token, http.StatusBadRequest},
+		{"notification settings require authentication", http.MethodGet, "/settings/notifications", "", http.StatusUnauthorized},
+		{"notification settings with valid token", http.MethodGet, "/settings/notifications", token, http.StatusOK},
+		{"update notification settings with valid token", http.MethodPatch, "/settings/notifications", token, http.StatusOK},
 		{"local uploads are off unless STORAGE_DRIVER=local", http.MethodGet, "/uploads/local/x.jpg", "", http.StatusNotFound},
 	}
 
@@ -176,6 +195,7 @@ func TestRegisterRoutes_BodyLimit(t *testing.T) {
 		oauth:        handler.NewOAuthHandler(stubOAuthService{}),
 		post:         handler.NewPostHandler(stubPostService{}),
 		follow:       handler.NewFollowHandler(stubFollowService{}),
+		notification: handler.NewNotificationHandler(stubNotificationService{}),
 		authRequired: middleware.AuthRequired(jwtManager),
 	})
 

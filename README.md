@@ -51,7 +51,7 @@ then creates the post with the returned `object_key`.
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
 | POST | `/uploads/presigned-url` | Bearer | `{"content_type": "image/jpeg", "size_bytes": 123456}` → `{"object_key", "upload_url", "method", "headers", "expires_at"}` (valid 10 min) |
-| POST | `/posts` | Bearer | `{"image_key": "...", "caption": "(optional, ≤500)", "captured_at": "RFC3339", "latitude": 35.6, "longitude": 139.7}` |
+| POST | `/posts` | Bearer | `{"image_key": "...", "caption": "(optional, ≤500)", "captured_at": "RFC3339", "latitude": 35.6, "longitude": 139.7, "time_zone": "Asia/Tokyo"}` |
 | GET | `/posts?limit=20&cursor=...` | Bearer | All posts, newest first → `{"posts": [...], "next_cursor": "..." \| null}` |
 | GET | `/posts?feed=following` | Bearer | Your own posts + posts of users you follow (same paging) |
 | GET | `/posts/:id` | Bearer | One post |
@@ -75,6 +75,41 @@ Apply the new migration to existing databases:
 
 ```sh
 psql "$DATABASE_URL" -f backend/migrations/000005_posts_image_key_unique.up.sql
+```
+
+### Time slots and weather
+
+Every post gets a time slot, judged from `captured_at`, the location and the device's `time_zone` (IANA name, default `Asia/Tokyo`):
+
+| Slot | When you can post |
+| --- | --- |
+| `morning` 早朝 | 15 minutes before/after sunrise at the photo's location |
+| `day` 昼 | 2 hours from a random time between 7:00 and 16:00 (local time) |
+| `evening` 夕方 | 15 minutes before/after sunset |
+| `night` 夜 | 2 hours from a random time between 20:00 and 3:00 |
+
+- The random times are the same for everyone on a given date and are derived from `TIME_SLOT_SECRET`
+  (falls back to a key derived from `JWT_SECRET`). They are not revealed before they start.
+- Sunrise/sunset windows win when they overlap with day/night. Without a location only day/night are available.
+- Sunrise and sunset are computed on the server (no API). A photo outside every slot, or a post sent more than
+  30 minutes after its slot ended, is rejected with `422 {"code": "outside_time_slot"}`.
+- Weather (WMO code, temperature, cloud cover) comes from [Open-Meteo](https://open-meteo.com/) (no API key; the free tier is for non-commercial use).
+  It is best-effort: if it fails, the post is created without weather. `WEATHER_PROVIDER=off` disables it.
+
+Posts now include `time_slot`, `slot_date`, `time_zone`, `sunrise_at`, `sunset_at` and `weather` (`{"code", "temperature_c", "cloud_cover"}` or `null`).
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| GET | `/time-slots/current?latitude=..&longitude=..&time_zone=Asia/Tokyo` | Bearer | `{"current": {slot, date, starts_at, ends_at} \| null, "next": {...}, "sunrise_at", "sunset_at"}`. For day/night not started yet, `starts_at`/`ends_at` are `null` |
+| GET | `/settings/notifications` | Bearer | `{"time_slots": true}` (default on) |
+| PATCH | `/settings/notifications` | Bearer | `{"time_slots": false}` to turn time-slot notifications off |
+
+(Push delivery itself is not implemented yet; this only stores the setting.)
+
+Apply the new migration to existing databases:
+
+```sh
+psql "$DATABASE_URL" -f backend/migrations/000006_post_time_slot_weather.up.sql
 ```
 
 ## Follows

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -49,6 +50,14 @@ const postSelect = `
 		p.longitude,
 		p.created_at,
 		p.updated_at,
+		COALESCE(p.time_slot, ''),
+		COALESCE(to_char(p.slot_date, 'YYYY-MM-DD'), ''),
+		COALESCE(p.time_zone, ''),
+		p.sunrise_at,
+		p.sunset_at,
+		p.weather_code,
+		p.temperature_c,
+		p.cloud_cover,
 		u.username,
 		u.display_name,
 		COALESCE(u.avatar_key, '')
@@ -58,6 +67,8 @@ const postSelect = `
 
 func scanPost(row pgx.Row) (*model.Post, error) {
 	post := &model.Post{}
+	var weatherCode, cloudCover *int16
+	var temperature *float32
 	err := row.Scan(
 		&post.ID,
 		&post.UserID,
@@ -68,6 +79,14 @@ func scanPost(row pgx.Row) (*model.Post, error) {
 		&post.Longitude,
 		&post.CreatedAt,
 		&post.UpdatedAt,
+		&post.TimeSlot,
+		&post.SlotDate,
+		&post.TimeZone,
+		&post.SunriseAt,
+		&post.SunsetAt,
+		&weatherCode,
+		&temperature,
+		&cloudCover,
 		&post.Author.Username,
 		&post.Author.DisplayName,
 		&post.Author.AvatarKey,
@@ -76,6 +95,13 @@ func scanPost(row pgx.Row) (*model.Post, error) {
 		return nil, err
 	}
 	post.Author.ID = post.UserID
+	if weatherCode != nil && temperature != nil && cloudCover != nil {
+		post.Weather = &model.PostWeather{
+			Code:         int(*weatherCode),
+			TemperatureC: math.Round(float64(*temperature)*10) / 10,
+			CloudCover:   int(*cloudCover),
+		}
+	}
 	return post, nil
 }
 
@@ -83,14 +109,25 @@ func scanPost(row pgx.Row) (*model.Post, error) {
 func (r *PostRepository) Create(ctx context.Context, post *model.Post) error {
 	query := `
 		WITH inserted AS (
-			INSERT INTO posts (user_id, image_key, caption, captured_at, latitude, longitude)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO posts (
+				user_id, image_key, caption, captured_at, latitude, longitude,
+				time_slot, slot_date, time_zone, sunrise_at, sunset_at,
+				weather_code, temperature_c, cloud_cover
+			)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9, $10, $11, $12, $13, $14)
 			RETURNING id, created_at, updated_at, user_id
 		)
 		SELECT i.id::text, i.created_at, i.updated_at, u.username, u.display_name, COALESCE(u.avatar_key, '')
 		FROM inserted i
 		JOIN users u ON u.id = i.user_id
 	`
+
+	var weatherCode, cloudCover, temperature any
+	if post.Weather != nil {
+		weatherCode = post.Weather.Code
+		temperature = post.Weather.TemperatureC
+		cloudCover = post.Weather.CloudCover
+	}
 
 	err := r.db.QueryRow(
 		ctx,
@@ -101,6 +138,14 @@ func (r *PostRepository) Create(ctx context.Context, post *model.Post) error {
 		post.CapturedAt,
 		post.Latitude,
 		post.Longitude,
+		nullableString(post.TimeSlot),
+		nullableString(post.SlotDate),
+		nullableString(post.TimeZone),
+		post.SunriseAt,
+		post.SunsetAt,
+		weatherCode,
+		temperature,
+		cloudCover,
 	).Scan(
 		&post.ID,
 		&post.CreatedAt,

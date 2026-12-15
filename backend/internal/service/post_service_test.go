@@ -10,7 +10,9 @@ import (
 	"skyshare/internal/domain"
 	"skyshare/internal/model"
 	"skyshare/internal/repository"
+	"skyshare/internal/sky"
 	"skyshare/internal/storage"
+	"skyshare/internal/weather"
 )
 
 const (
@@ -288,5 +290,132 @@ func TestListFeed_UsesFollowingFilter(t *testing.T) {
 
 	if _, err := svc.ListFeed(context.Background(), "nope", "", 5); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
+	}
+}
+
+type fakeWeather struct {
+	w   *weather.Weather
+	err error
+}
+
+func (f fakeWeather) At(context.Context, float64, float64, time.Time) (*weather.Weather, error) {
+	return f.w, f.err
+}
+
+func TestPostService_CreatePost_TimeSlotAndWeather(t *testing.T) {
+	jst := time.FixedZone("JST", 9*60*60)
+	// 昼 11:00〜13:00、夜 22:30〜0:30（日本時間）。2026-12-15 東京の日の入りは 16:29
+	schedule := sky.NewFixedSchedule(11*time.Hour, 22*time.Hour+30*time.Minute)
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 15, h, m, 0, 0, jst) }
+
+	input := func(captured time.Time) CreatePostInput {
+		return CreatePostInput{
+			ImageKey:   postTestKey,
+			CapturedAt: captured,
+			Latitude:   ptr(35.6812),
+			Longitude:  ptr(139.7671),
+			TimeZone:   "Asia/Tokyo",
+		}
+	}
+	newSvc := func(now time.Time, w weather.Client) (*PostService, *fakePostRepo) {
+		repo := &fakePostRepo{}
+		store := &fakeStorage{objects: map[string]int64{postTestKey: 1000}}
+		opts := []PostServiceOption{WithTimeSlots(schedule)}
+		if w != nil {
+			opts = append(opts, WithWeather(w))
+		}
+		svc := NewPostService(repo, store, opts...)
+		svc.now = func() time.Time { return now }
+		return svc, repo
+	}
+
+	t.Run("sunset slot with weather", func(t *testing.T) {
+		svc, repo := newSvc(at(16, 35), fakeWeather{w: &weather.Weather{Code: 1, TemperatureC: 9.2, CloudCover: 10}})
+		if _, err := svc.CreatePost(context.Background(), postTestUserID, input(at(16, 30))); err != nil {
+			t.Fatal(err)
+		}
+		p := repo.created
+		if p.TimeSlot != "evening" || p.SlotDate != "2026-12-15" || p.TimeZone != "Asia/Tokyo" || p.SunsetAt == nil || p.SunriseAt == nil {
+			t.Fatalf("unexpected slot: %+v", p)
+		}
+		if p.Weather == nil || p.Weather.Code != 1 || p.Weather.TemperatureC != 9.2 {
+			t.Fatalf("unexpected weather: %+v", p.Weather)
+		}
+	})
+
+	t.Run("weather failure does not block posting", func(t *testing.T) {
+		svc, repo := newSvc(at(11, 30), fakeWeather{err: errors.New("down")})
+		if _, err := svc.CreatePost(context.Background(), postTestUserID, input(at(11, 20))); err != nil {
+			t.Fatal(err)
+		}
+		if repo.created.TimeSlot != "day" || repo.created.Weather != nil {
+			t.Fatalf("unexpected post: %+v", repo.created)
+		}
+	})
+
+	t.Run("no location: clock slots only, no weather", func(t *testing.T) {
+		svc, repo := newSvc(at(23, 0), fakeWeather{w: &weather.Weather{}})
+		in := input(at(22, 45))
+		in.Latitude, in.Longitude = nil, nil
+		if _, err := svc.CreatePost(context.Background(), postTestUserID, in); err != nil {
+			t.Fatal(err)
+		}
+		if repo.created.TimeSlot != "night" || repo.created.SunriseAt != nil || repo.created.Weather != nil {
+			t.Fatalf("unexpected post: %+v", repo.created)
+		}
+	})
+
+	t.Run("outside of every slot", func(t *testing.T) {
+		svc, repo := newSvc(at(14, 0), nil)
+		if _, err := svc.CreatePost(context.Background(), postTestUserID, input(at(14, 0))); !errors.Is(err, ErrOutsideTimeSlot) {
+			t.Fatalf("expected ErrOutsideTimeSlot, got %v", err)
+		}
+		if repo.created != nil {
+			t.Fatal("post must not be created")
+		}
+	})
+
+	t.Run("posting long after the slot ended", func(t *testing.T) {
+		// 11:30 に撮った写真を 14:00 に投稿（枠は13:00まで＋猶予30分）
+		svc, _ := newSvc(at(14, 0), nil)
+		if _, err := svc.CreatePost(context.Background(), postTestUserID, input(at(11, 30))); !errors.Is(err, ErrOutsideTimeSlot) {
+			t.Fatalf("expected ErrOutsideTimeSlot, got %v", err)
+		}
+	})
+
+	t.Run("invalid time zone", func(t *testing.T) {
+		svc, _ := newSvc(at(11, 30), nil)
+		in := input(at(11, 20))
+		in.TimeZone = "Local"
+		if _, err := svc.CreatePost(context.Background(), postTestUserID, in); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("expected invalid input, got %v", err)
+		}
+	})
+}
+
+func TestPostService_CurrentTimeSlot(t *testing.T) {
+	jst := time.FixedZone("JST", 9*60*60)
+	svc := NewPostService(&fakePostRepo{}, &fakeStorage{}, WithTimeSlots(sky.NewFixedSchedule(11*time.Hour, 22*time.Hour)))
+	svc.now = func() time.Time { return time.Date(2026, 12, 15, 9, 0, 0, 0, jst) }
+
+	status, err := svc.CurrentTimeSlot(context.Background(), ptr(35.6812), ptr(139.7671), "Asia/Tokyo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Current != nil || status.Next == nil || status.Next.Slot != sky.SlotDay || status.NextStartKnown {
+		t.Fatalf("random slot time must be hidden until it starts: %+v", status)
+	}
+
+	svc.now = func() time.Time { return time.Date(2026, 12, 15, 14, 0, 0, 0, jst) }
+	status, err = svc.CurrentTimeSlot(context.Background(), ptr(35.6812), ptr(139.7671), "Asia/Tokyo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Next == nil || status.Next.Slot != sky.SlotEvening || !status.NextStartKnown {
+		t.Fatalf("sunset time should be shown: %+v", status)
+	}
+
+	if _, err := svc.CurrentTimeSlot(context.Background(), ptr(35), nil, ""); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected invalid input, got %v", err)
 	}
 }

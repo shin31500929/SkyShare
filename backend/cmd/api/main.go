@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // 端末から送られたタイムゾーンを、サーバーにtzdataが無くても読めるようにする
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv" //.envファイルを読み込む
@@ -24,7 +27,9 @@ import (
 	"skyshare/internal/oauth"
 	"skyshare/internal/repository"
 	"skyshare/internal/service"
+	"skyshare/internal/sky"
 	"skyshare/internal/storage"
+	"skyshare/internal/weather"
 )
 
 func main() {
@@ -123,9 +128,21 @@ func run() error {
 		return fmt.Errorf("storage initialization failed: %w", err)
 	}
 
+	// 時間帯（昼・夜のランダムな時刻）と天気
+	schedule := timeSlotScheduleFromEnv(jwtSecret)
+	postOptions := []service.PostServiceOption{service.WithTimeSlots(schedule)}
+	if weatherClient := weatherClientFromEnv(); weatherClient != nil {
+		postOptions = append(postOptions, service.WithWeather(weatherClient))
+	} else {
+		log.Println("Weather is disabled (WEATHER_PROVIDER=off)")
+	}
+
 	postRepository := repository.NewPostRepository(pool)
-	postService := service.NewPostService(postRepository, imageStorage)
+	postService := service.NewPostService(postRepository, imageStorage, postOptions...)
 	postHandler := handler.NewPostHandler(postService)
+
+	notificationService := service.NewNotificationService(repository.NewNotificationSettingsRepository(pool))
+	notificationHandler := handler.NewNotificationHandler(notificationService)
 
 	followRepository := repository.NewFollowRepository(pool)
 	followService := service.NewFollowService(followRepository)
@@ -183,6 +200,7 @@ func run() error {
 		auth:         authHandler,
 		oauth:        oauthHandler,
 		post:         postHandler,
+		notification: notificationHandler,
 		follow:       followHandler,
 		localUploads: localUploadHandler,
 		authRequired: middleware.AuthRequired(jwtManager),
@@ -244,6 +262,7 @@ type routeHandlers struct {
 	oauth        *handler.OAuthHandler
 	post         *handler.PostHandler
 	follow       *handler.FollowHandler
+	notification *handler.NotificationHandler
 	localUploads *handler.LocalUploadHandler // STORAGE_DRIVER=local のときだけ
 	authRequired gin.HandlerFunc
 }
@@ -275,6 +294,11 @@ func registerRoutes(router *gin.Engine, h routeHandlers) {
 	authenticated.GET("/posts/:id", h.post.GetPost)
 	authenticated.DELETE("/posts/:id", h.post.DeletePost)
 	authenticated.GET("/users/:id/posts", h.post.ListUserPosts)
+
+	// Time slots / notification settings
+	authenticated.GET("/time-slots/current", h.post.CurrentTimeSlot)
+	authenticated.GET("/settings/notifications", h.notification.GetSettings)
+	authenticated.PATCH("/settings/notifications", h.notification.UpdateSettings)
 
 	// Follows
 	authenticated.GET("/users/:id/profile", h.follow.GetProfile)
@@ -434,5 +458,26 @@ func maxRequestBodySize(maxBytes int64) gin.HandlerFunc {
 		c.Request.Body = io.NopCloser(bytes.NewReader(data))
 
 		c.Next()
+	}
+}
+
+// 昼・夜のランダムな時刻を決める鍵。TIME_SLOT_SECRET が無ければ JWT_SECRET から作る
+// （鍵を変えるとその日の時刻も変わる）
+func timeSlotScheduleFromEnv(jwtSecret string) *sky.Schedule {
+	if secret := strings.TrimSpace(os.Getenv("TIME_SLOT_SECRET")); secret != "" {
+		return sky.NewSchedule([]byte(secret))
+	}
+	mac := hmac.New(sha256.New, []byte(jwtSecret))
+	mac.Write([]byte("skyshare time slots"))
+	return sky.NewSchedule(mac.Sum(nil))
+}
+
+// WEATHER_PROVIDER=open-meteo（既定）/ off
+func weatherClientFromEnv() weather.Client {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("WEATHER_PROVIDER"))) {
+	case "off", "none", "disabled":
+		return nil
+	default:
+		return weather.NewOpenMeteo(strings.TrimSpace(os.Getenv("WEATHER_API_BASE_URL")), nil)
 	}
 }

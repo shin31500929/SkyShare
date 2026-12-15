@@ -391,3 +391,54 @@ func TestUserHandler_UpdateMe_PostgreSQLIntegration(t *testing.T) {
 		t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+// 通知の設定：既定はON、オフにすると保存される
+func TestNotificationSettings_PostgreSQLIntegration(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	pool, userService := setupUserIntegrationTest(t)
+	ctx := context.Background()
+
+	u := &model.User{Username: "ns_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12], DisplayName: "通知"}
+	if err := userService.CreateUser(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DELETE FROM users WHERE id = $1", u.ID) })
+
+	jwtManager, err := auth.NewJWTManager("01234567890123456789012345678901", "skyshare-test", "skyshare-api", 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _ := jwtManager.GenerateAccessToken(u.ID)
+
+	h := NewNotificationHandler(service.NewNotificationService(repository.NewNotificationSettingsRepository(pool)))
+	router := gin.New()
+	router.GET("/settings/notifications", middleware.AuthRequired(jwtManager), h.GetSettings)
+	router.PATCH("/settings/notifications", middleware.AuthRequired(jwtManager), h.UpdateSettings)
+
+	call := func(method, body string) (int, dto.NotificationSettingsResponse) {
+		req := httptest.NewRequest(method, "/settings/notifications", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var res dto.NotificationSettingsResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &res)
+		return rec.Code, res
+	}
+
+	if code, res := call(http.MethodGet, ""); code != http.StatusOK || !res.TimeSlots {
+		t.Fatalf("default should be on: %d %+v", code, res)
+	}
+	if code, res := call(http.MethodPatch, `{"time_slots":false}`); code != http.StatusOK || res.TimeSlots {
+		t.Fatalf("update: %d %+v", code, res)
+	}
+	if code, res := call(http.MethodGet, ""); code != http.StatusOK || res.TimeSlots {
+		t.Fatalf("should stay off: %d %+v", code, res)
+	}
+	if code, _ := call(http.MethodPatch, `{}`); code != http.StatusBadRequest {
+		t.Fatalf("empty update should be 400, got %d", code)
+	}
+	if code, res := call(http.MethodPatch, `{"time_slots":true}`); code != http.StatusOK || !res.TimeSlots {
+		t.Fatalf("turn back on: %d %+v", code, res)
+	}
+}

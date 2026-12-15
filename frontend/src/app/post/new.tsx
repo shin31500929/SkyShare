@@ -19,8 +19,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { getCurrentLocation, type Coordinate } from '../../features/posts/currentLocation';
 import { canUseCamera, pickImage, type PickSource } from '../../features/posts/pickImage';
-import { MAX_CAPTION_LENGTH, publishPost, toPostErrorMessage } from '../../features/posts/postsApi';
-import type { PickedImage } from '../../features/posts/types';
+import { TimeSlotBanner } from '../../features/posts/components/TimeSlotBanner';
+import {
+  getCurrentTimeSlot,
+  MAX_CAPTION_LENGTH,
+  publishPost,
+  toPostErrorMessage,
+} from '../../features/posts/postsApi';
+import type { PickedImage, TimeSlotStatus } from '../../features/posts/types';
 import { CenteredMessage } from '../../shared/components/CenteredMessage';
 import { colors } from '../../shared/theme/colors';
 
@@ -56,9 +62,9 @@ function NewPostForm() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 「位置情報を付ける」がONなら、写真を選んだ時点の現在地を取得する
+  // 「位置情報を付ける」がONなら現在地を取得する（日の出・日の入りの判定と天気に使う）
   useEffect(() => {
-    if (!attachLocation || !image) {
+    if (!attachLocation) {
       setLocation({ status: 'off' });
       return;
     }
@@ -70,7 +76,35 @@ function NewPostForm() {
     return () => {
       cancelled = true;
     };
-  }, [attachLocation, image]);
+  }, [attachLocation]);
+
+  // 今が投稿できる時間帯かを聞く（位置が決まったら・1分ごとに更新）
+  const [slotStatus, setSlotStatus] = useState<TimeSlotStatus | null>(null);
+  const [slotError, setSlotError] = useState<string | null>(null);
+  const coord = location.status === 'ok' ? location.coord : null;
+  const latitude = coord?.latitude;
+  const longitude = coord?.longitude;
+  useEffect(() => {
+    if (location.status === 'loading') return;
+    let cancelled = false;
+    const at = latitude !== undefined && longitude !== undefined ? { latitude, longitude } : null;
+    const load = () =>
+      getCurrentTimeSlot(authorizedRequest, at)
+        .then((status) => {
+          if (cancelled) return;
+          setSlotStatus(status);
+          setSlotError(null);
+        })
+        .catch(() => {
+          if (!cancelled) setSlotError('時間帯を確認できませんでした（投稿時にサーバーで確認します）。');
+        });
+    load();
+    const timer = setInterval(load, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [authorizedRequest, location.status, latitude, longitude]);
 
   const choose = async (source: PickSource) => {
     setError(null);
@@ -105,7 +139,9 @@ function NewPostForm() {
   };
 
   const captionTooLong = caption.length > MAX_CAPTION_LENGTH;
-  const canSubmit = !!image && !submitting && !captionTooLong && location.status !== 'loading';
+  // 時間帯の外なら投稿できない（確認に失敗したときはサーバーに任せる）
+  const outsideSlot = slotStatus !== null && slotStatus.current === null && slotError === null;
+  const canSubmit = !!image && !submitting && !captionTooLong && location.status !== 'loading' && !outsideSlot;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -126,6 +162,7 @@ function NewPostForm() {
 
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <TimeSlotBanner status={slotStatus} error={slotError} hasLocation={coord !== null} />
           {image ? (
             <View style={styles.previewWrap}>
               <Image source={{ uri: image.uri }} style={styles.preview} resizeMode="cover" accessibilityLabel="選んだ写真" />
@@ -179,7 +216,7 @@ function NewPostForm() {
           <View style={styles.locationRow}>
             <View style={styles.flex}>
               <Text style={styles.locationLabel}>位置情報を付ける</Text>
-              <Text style={styles.hint}>{locationNote(location, attachLocation, !!image)}</Text>
+              <Text style={styles.hint}>{locationNote(location, attachLocation)}</Text>
             </View>
             <Switch value={attachLocation} onValueChange={setAttachLocation} disabled={submitting} />
           </View>
@@ -195,14 +232,13 @@ function NewPostForm() {
   );
 }
 
-function locationNote(location: LocationState, attach: boolean, hasImage: boolean): string {
-  if (!attach) return '位置情報なしで投稿します';
-  if (!hasImage) return '正確な位置はあなたにだけ表示されます';
+function locationNote(location: LocationState, attach: boolean): string {
+  if (!attach) return '位置情報なしで投稿します（天気は付きません。投稿できるのは昼・夜の時間帯だけになります）';
   switch (location.status) {
     case 'loading':
       return '現在地を取得しています…';
     case 'ok':
-      return '現在地を付けます（正確な位置はあなたにだけ表示されます）';
+      return '現在地から日の出・日の入りと天気を調べます（正確な位置はあなたにだけ表示されます）';
     case 'failed':
       return '現在地を取得できませんでした（位置情報なしで投稿されます）';
     default:
