@@ -26,6 +26,22 @@ func (stubUserService) GetUser(_ context.Context, id string) (*model.User, error
 	return &model.User{ID: id, Username: "user_stub", DisplayName: "Stub"}, nil
 }
 
+type stubPostService struct{}
+
+func (stubPostService) CreateUploadURL(context.Context, string, string, int64) (*service.UploadURL, error) {
+	return &service.UploadURL{}, nil
+}
+func (stubPostService) CreatePost(context.Context, string, service.CreatePostInput) (*service.PostView, error) {
+	return &service.PostView{Post: &model.Post{}}, nil
+}
+func (stubPostService) GetPost(context.Context, string) (*service.PostView, error) {
+	return &service.PostView{Post: &model.Post{}}, nil
+}
+func (stubPostService) ListPosts(context.Context, string, string, int) (*service.PostPage, error) {
+	return &service.PostPage{}, nil
+}
+func (stubPostService) DeletePost(context.Context, string, string) error { return nil }
+
 type stubAuthService struct{}
 
 func (stubAuthService) Refresh(context.Context, string) (*service.TokenPair, error) {
@@ -52,6 +68,7 @@ func TestRegisterRoutes(t *testing.T) {
 		user:         handler.NewUserHandler(stubUserService{}),
 		auth:         handler.NewAuthHandler(stubAuthService{}),
 		oauth:        handler.NewOAuthHandler(stubOAuthService{}),
+		post:         handler.NewPostHandler(stubPostService{}),
 		authRequired: middleware.AuthRequired(jwtManager),
 	})
 
@@ -74,6 +91,14 @@ func TestRegisterRoutes(t *testing.T) {
 		{"public user creation is not exposed", http.MethodPost, "/users", "", http.StatusNotFound},
 		{"user lookup stays public", http.MethodGet, "/users/" + userID, "", http.StatusOK},
 		{"oauth login is routed", http.MethodPost, "/auth/oauth/unknown", "", http.StatusNotFound},
+		{"posts require authentication", http.MethodGet, "/posts", "", http.StatusUnauthorized},
+		{"posts with valid token", http.MethodGet, "/posts", token, http.StatusOK},
+		{"create post requires authentication", http.MethodPost, "/posts", "", http.StatusUnauthorized},
+		{"upload URL requires authentication", http.MethodPost, "/uploads/presigned-url", "", http.StatusUnauthorized},
+		{"user posts require authentication", http.MethodGet, "/users/" + userID + "/posts", "", http.StatusUnauthorized},
+		{"user posts with valid token", http.MethodGet, "/users/" + userID + "/posts", token, http.StatusOK},
+		{"delete post with valid token", http.MethodDelete, "/posts/" + userID, token, http.StatusNoContent},
+		{"local uploads are off unless STORAGE_DRIVER=local", http.MethodGet, "/uploads/local/x.jpg", "", http.StatusNotFound},
 	}
 
 	for _, tt := range tests {
@@ -96,6 +121,57 @@ func TestRegisterRoutes(t *testing.T) {
 				t.Fatalf("expected %d, got %d: %s", tt.status, rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestRegisterRoutes_BodyLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	jwtManager, err := auth.NewJWTManager("01234567890123456789012345678901", "skyshare", "skyshare-api", 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	registerRoutes(router, routeHandlers{
+		user:         handler.NewUserHandler(stubUserService{}),
+		auth:         handler.NewAuthHandler(stubAuthService{}),
+		oauth:        handler.NewOAuthHandler(stubOAuthService{}),
+		post:         handler.NewPostHandler(stubPostService{}),
+		authRequired: middleware.AuthRequired(jwtManager),
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/refresh", strings.NewReader(strings.Repeat("a", 1<<20+1)))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413, got %d", rec.Code)
+	}
+}
+
+func TestStorageFromEnv(t *testing.T) {
+	t.Setenv("STORAGE_DRIVER", "")
+	t.Setenv("LOCAL_STORAGE_DIR", t.TempDir())
+	store, local, err := storageFromEnv()
+	if err != nil || store == nil || local == nil {
+		t.Fatalf("local storage should be the default: %v", err)
+	}
+
+	t.Setenv("STORAGE_DRIVER", "r2")
+	if _, _, err := storageFromEnv(); err == nil {
+		t.Fatal("r2 without credentials should fail")
+	}
+	t.Setenv("R2_ACCOUNT_ID", "a")
+	t.Setenv("R2_ACCESS_KEY_ID", "b")
+	t.Setenv("R2_SECRET_ACCESS_KEY", "c")
+	t.Setenv("R2_BUCKET", "d")
+	store, local, err = storageFromEnv()
+	if err != nil || store == nil || local != nil {
+		t.Fatalf("r2 storage: %v", err)
+	}
+
+	t.Setenv("STORAGE_DRIVER", "s3")
+	if _, _, err := storageFromEnv(); err == nil {
+		t.Fatal("unknown driver should fail")
 	}
 }
 

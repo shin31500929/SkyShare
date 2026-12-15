@@ -1,9 +1,9 @@
 // ログイン状態を管理するContext
 // アクセストークンはメモリだけに持ち、リフレッシュトークンを端末に保存して起動時に復元する
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { fetchMe, loginWithOAuth, logout as logoutApi, refreshTokens } from './authApi';
+import { ApiError, fetchMe, loginWithOAuth, logout as logoutApi, refreshTokens, request } from './authApi';
 import { clearRefreshToken, loadRefreshToken, saveRefreshToken } from './tokenStorage';
 import type { OAuthCredential, TokenPair, User } from './types';
 
@@ -12,16 +12,41 @@ type AuthState =
   | { status: 'signedOut' }
   | { status: 'signedIn'; user: User; accessToken: string; isNewUser: boolean };
 
+/** ログイン中のユーザーとしてAPIを呼ぶ（アクセストークンが切れていたら1回だけ更新して再試行する） */
+export type AuthorizedRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
+
 interface AuthContextValue {
   state: AuthState;
   signIn: (credential: OAuthCredential) => Promise<void>;
   signOut: () => Promise<void>;
+  authorizedRequest: AuthorizedRequest;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 // リフレッシュトークンは使うたびに入れ替わるため、同時に2回リフレッシュしないよう共有する
 let restoringSession: Promise<{ tokens: TokenPair; user: User } | null> | null = null;
+let refreshingAccessToken: Promise<string | null> | null = null;
+
+/**
+ * 保存済みのリフレッシュトークンで新しいアクセストークンを得る。
+ * リフレッシュトークンが無い・無効なら null（ログアウト扱い）、通信エラーなどはそのまま投げる
+ */
+async function refreshAccessToken(): Promise<string | null> {
+  const refreshToken = await loadRefreshToken();
+  if (!refreshToken) return null;
+  try {
+    const tokens = await refreshTokens(refreshToken);
+    await saveRefreshToken(tokens.refresh_token);
+    return tokens.access_token;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      await clearRefreshToken();
+      return null;
+    }
+    throw err;
+  }
+}
 
 async function restoreSession(): Promise<{ tokens: TokenPair; user: User } | null> {
   const refreshToken = await loadRefreshToken();
@@ -41,6 +66,10 @@ async function restoreSession(): Promise<{ tokens: TokenPair; user: User } | nul
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading' });
+
+  // コールバックから常に最新のアクセストークンを参照できるようにする
+  const accessTokenRef = useRef<string | null>(null);
+  accessTokenRef.current = state.status === 'signedIn' ? state.accessToken : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -81,7 +110,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setState({ status: 'signedOut' });
   }, []);
 
-  const value = useMemo(() => ({ state, signIn, signOut }), [state, signIn, signOut]);
+  const authorizedRequest = useCallback(async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
+    const send = (token: string) =>
+      request<T>(path, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
+
+    const token = accessTokenRef.current;
+    if (!token) {
+      throw new ApiError(401, 'ログインしてください。');
+    }
+
+    try {
+      return await send(token);
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status !== 401) throw err;
+    }
+
+    // アクセストークンの期限切れ：更新して1回だけ再試行する
+    refreshingAccessToken ??= refreshAccessToken().finally(() => {
+      refreshingAccessToken = null;
+    });
+    const newToken = await refreshingAccessToken;
+    if (!newToken) {
+      setState({ status: 'signedOut' });
+      throw new ApiError(401, 'ログインの有効期限が切れました。もう一度ログインしてください。');
+    }
+    accessTokenRef.current = newToken;
+    setState((prev) => (prev.status === 'signedIn' ? { ...prev, accessToken: newToken } : prev));
+    return send(newToken);
+  }, []);
+
+  const value = useMemo(
+    () => ({ state, signIn, signOut, authorizedRequest }),
+    [state, signIn, signOut, authorizedRequest],
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -41,3 +41,36 @@ When `nonce` is sent, the ID token's `nonce` claim must equal the hex-encoded SH
 (pass the hashed value to the Google SDK and the raw value to the API).
 Providers are enabled by setting `GOOGLE_CLIENT_IDS` and `X_CLIENT_ID` (+ `X_CLIENT_SECRET` for a confidential client)
 (see `backend/.env.example`); unset providers return 404.
+
+## Posts
+
+Post images are not sent through the API. The app asks for an upload URL, `PUT`s the image there directly,
+then creates the post with the returned `object_key`.
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| POST | `/uploads/presigned-url` | Bearer | `{"content_type": "image/jpeg", "size_bytes": 123456}` → `{"object_key", "upload_url", "method", "headers", "expires_at"}` (valid 10 min) |
+| POST | `/posts` | Bearer | `{"image_key": "...", "caption": "(optional, ≤500)", "captured_at": "RFC3339", "latitude": 35.6, "longitude": 139.7}` |
+| GET | `/posts?limit=20&cursor=...` | Bearer | All posts, newest first → `{"posts": [...], "next_cursor": "..." \| null}` |
+| GET | `/posts/:id` | Bearer | One post |
+| DELETE | `/posts/:id` | Bearer | Own post only (also deletes the image) |
+| GET | `/users/:id/posts` | Bearer | One user's posts (same paging as `/posts`) |
+
+Rules: JPEG / PNG / WebP up to 10MB; the upload URL only accepts the declared type and exact size;
+`captured_at` must be within the last 24 hours; exact `location` is returned only to the post's author.
+
+### Image storage
+
+| `STORAGE_DRIVER` | Where images go |
+| --- | --- |
+| `local` (default) | `LOCAL_STORAGE_DIR` on the API server, served from `/uploads/local/...` (development) |
+| `r2` | Cloudflare R2 (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, optional `R2_PUBLIC_BASE_URL`) |
+
+For R2 used from the web app, add a CORS rule to the bucket allowing `PUT` (and `GET`) with header `Content-Type`
+from your web origin (e.g. `http://localhost:8081`).
+
+Apply the new migration to existing databases:
+
+```sh
+psql "$DATABASE_URL" -f backend/migrations/000005_posts_image_key_unique.up.sql
+```
