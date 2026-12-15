@@ -109,7 +109,6 @@ func TestListFromEnv(t *testing.T) {
 
 func TestOAuthProvidersFromEnv(t *testing.T) {
 	t.Setenv("GOOGLE_CLIENT_IDS", "g1,g2")
-	t.Setenv("APPLE_CLIENT_IDS", "")
 	t.Setenv("X_CLIENT_ID", "x1")
 
 	providers, err := oauthProvidersFromEnv()

@@ -101,14 +101,14 @@ func TestOAuthServiceLogin(t *testing.T) {
 
 func TestOAuthServiceLoginUsesClientDisplayName(t *testing.T) {
 	provider := &fakeProvider{
-		name:     oauth.ProviderApple,
-		identity: &oauth.Identity{Provider: oauth.ProviderApple, Subject: "apple-sub"},
+		name:     oauth.ProviderGoogle,
+		identity: &oauth.Identity{Provider: oauth.ProviderGoogle, Subject: "google-sub"},
 	}
 	repo := &fakeIdentityRepo{}
 
 	svc, _ := NewOAuthService([]oauth.Provider{provider}, repo, &fakeTokenIssuer{})
 
-	if _, err := svc.Login(context.Background(), oauth.ProviderApple, oauth.Credential{}, "空 好き"); err != nil {
+	if _, err := svc.Login(context.Background(), oauth.ProviderGoogle, oauth.Credential{}, "空 好き"); err != nil {
 		t.Fatal(err)
 	}
 	if repo.newUser.DisplayName != "空 好き" {

@@ -53,7 +53,7 @@ func TestOAuthHandlerLogin(t *testing.T) {
 
 	req := httptest.NewRequest(
 		http.MethodPost,
-		"/auth/oauth/apple",
+		"/auth/oauth/google",
 		strings.NewReader(`{"id_token":"token","nonce":"n","display_name":"Sky"}`),
 	)
 	req.Header.Set("Content-Type", "application/json")
@@ -63,7 +63,7 @@ func TestOAuthHandlerLogin(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if svc.provider != "apple" || svc.credential.IDToken != "token" || svc.credential.Nonce != "n" || svc.displayName != "Sky" {
+	if svc.provider != "google" || svc.credential.IDToken != "token" || svc.credential.Nonce != "n" || svc.displayName != "Sky" {
 		t.Errorf("unexpected service call: %+v", svc)
 	}
 

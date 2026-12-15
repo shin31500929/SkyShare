@@ -124,7 +124,7 @@ func TestIdentityRepository_RetriesUsernameCollision(t *testing.T) {
 
 	fresh := uniqueUsername()
 	calls := 0
-	user, _, err := repo.FindOrCreateUser(ctx, "apple", "sub-"+uuid.NewString(), "",
+	user, _, err := repo.FindOrCreateUser(ctx, "x", "sub-"+uuid.NewString(), "",
 		&model.User{DisplayName: "New"},
 		func() (string, error) {
 			calls++

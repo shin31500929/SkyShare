@@ -79,7 +79,7 @@ func NewOAuthService(
 }
 
 // Login はプロバイダーの資格情報を検証し、ユーザーを取得（初回は作成）してトークンを発行する。
-// displayName はプロバイダーが名前を返さない場合（Appleの2回目以降など）に使う初回登録用の表示名。
+// displayName はプロバイダーが名前を返さない場合（Googleで名前が取得できない場合など）に使う初回登録用の表示名。
 func (s *OAuthService) Login(
 	ctx context.Context,
 	providerName string,

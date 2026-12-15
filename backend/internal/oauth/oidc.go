@@ -17,19 +17,17 @@ import (
 
 const (
 	GoogleJWKSURL = "https://www.googleapis.com/oauth2/v3/certs"
-	AppleJWKSURL  = "https://appleid.apple.com/auth/keys"
 )
 
 var (
 	googleIssuers = []string{"https://accounts.google.com", "accounts.google.com"}
-	appleIssuers  = []string{"https://appleid.apple.com"}
 )
 
-// idTokenClaims はGoogle / AppleのIDトークンに含まれるクレーム
+// idTokenClaims はGoogleのIDトークンに含まれるクレーム
 type idTokenClaims struct {
 	jwt.RegisteredClaims
 	Email         string `json:"email"`
-	EmailVerified any    `json:"email_verified"` // Appleは文字列 "true" を返すことがある
+	EmailVerified any    `json:"email_verified"` // プロバイダーによっては文字列 "true" を返す
 	Name          string `json:"name"`
 	Nonce         string `json:"nonce"`
 }
@@ -45,7 +43,7 @@ func (c *idTokenClaims) emailVerified() bool {
 	}
 }
 
-// OIDCProvider はOpenID ConnectのIDトークンを検証するプロバイダー（Google / Apple）
+// OIDCProvider はOpenID ConnectのIDトークンを検証するプロバイダー（現在はGoogle）
 type OIDCProvider struct {
 	name      string
 	issuers   []string
@@ -85,12 +83,6 @@ func NewOIDCProvider(
 // NewGoogleProvider はGoogleのIDトークンを検証するプロバイダーを生成する
 func NewGoogleProvider(clientIDs []string, httpClient *http.Client) (*OIDCProvider, error) {
 	return NewOIDCProvider(ProviderGoogle, googleIssuers, clientIDs, NewJWKSCache(GoogleJWKSURL, httpClient))
-}
-
-// NewAppleProvider はSign in with AppleのIDトークンを検証するプロバイダーを生成する
-// clientIDs にはアプリのBundle ID（およびWeb用のServices ID）を指定する
-func NewAppleProvider(clientIDs []string, httpClient *http.Client) (*OIDCProvider, error) {
-	return NewOIDCProvider(ProviderApple, appleIssuers, clientIDs, NewJWKSCache(AppleJWKSURL, httpClient))
 }
 
 func (p *OIDCProvider) Name() string {

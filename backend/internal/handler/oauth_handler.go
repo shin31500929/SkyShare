@@ -31,7 +31,7 @@ func NewOAuthHandler(oauthService OAuthService) *OAuthHandler {
 }
 
 // POST /auth/oauth/:provider
-// Google / Apple：{"id_token": "...", "nonce": "...(任意)", "display_name": "...(任意)"}
+// Google：{"id_token": "...", "nonce": "...(任意)", "display_name": "...(任意)"}
 // X           ：{"code": "...", "code_verifier": "...", "redirect_uri": "..."}
 func (h *OAuthHandler) Login(c *gin.Context) {
 	var req dto.OAuthLoginRequest
