@@ -57,6 +57,8 @@ func (h *OAuthHandler) Login(c *gin.Context) {
 		case errors.Is(err, service.ErrUnsupportedProvider):
 			c.JSON(http.StatusNotFound, gin.H{"error": "unsupported provider"})
 		case errors.Is(err, oauth.ErrInvalidCredential):
+			// 原因（期限切れ・aud不一致・nonce不一致・コード交換の拒否など）をサーバーログにだけ残す
+			log.Printf("oauth login rejected (%s): %v", c.Param("provider"), err)
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
 		case errors.Is(err, oauth.ErrProviderUnavailable):
 			log.Printf("oauth login: %v", err)
