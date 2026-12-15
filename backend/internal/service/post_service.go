@@ -14,7 +14,9 @@ import (
 
 	"skyshare/internal/model"
 	"skyshare/internal/repository"
+	"skyshare/internal/sky"
 	"skyshare/internal/storage"
+	"skyshare/internal/weather"
 )
 
 const (
@@ -25,6 +27,9 @@ const (
 	MaxPostsLimit     = 50
 	capturedAtMaxAge  = 24 * time.Hour  // 撮影から投稿までの猶予
 	capturedAtMaxSkew = 5 * time.Minute // 端末の時計のずれを許容する
+	// 時間帯が終わってから投稿（アップロード）を終えるまでの猶予
+	timeSlotPostGrace = 30 * time.Minute
+	weatherTimeout    = 5 * time.Second
 )
 
 // アップロードできる画像の種類（Content-Type → 拡張子）
@@ -50,6 +55,7 @@ type CreatePostInput struct {
 	CapturedAt time.Time
 	Latitude   *float64
 	Longitude  *float64
+	TimeZone   string // 端末のタイムゾーン（IANA名。空なら Asia/Tokyo）
 }
 
 // PostView は画面表示用の投稿（画像URL付き）
@@ -68,14 +74,103 @@ type PostService struct {
 	postRepo PostRepository
 	storage  storage.Storage
 	now      func() time.Time
+	schedule *sky.Schedule  // nil なら時間帯を判定しない（投稿の時刻を制限しない）
+	weather  weather.Client // nil なら天気を付けない
 }
 
-func NewPostService(postRepo PostRepository, store storage.Storage) *PostService {
-	return &PostService{
+// PostServiceOption は PostService の任意の設定
+type PostServiceOption func(*PostService)
+
+// WithTimeSlots は時間帯の判定と投稿時刻の制限を有効にする
+func WithTimeSlots(schedule *sky.Schedule) PostServiceOption {
+	return func(s *PostService) { s.schedule = schedule }
+}
+
+// WithWeather は投稿に天気を付ける
+func WithWeather(client weather.Client) PostServiceOption {
+	return func(s *PostService) { s.weather = client }
+}
+
+func NewPostService(postRepo PostRepository, store storage.Storage, opts ...PostServiceOption) *PostService {
+	s := &PostService{
 		postRepo: postRepo,
 		storage:  store,
 		now:      time.Now,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
+}
+
+// TimeSlotStatus は「今どの時間帯か」の判定結果（投稿画面の表示用）
+type TimeSlotStatus struct {
+	Current *sky.Window
+	// 次の時間帯。昼・夜（ランダムな時刻）は始まるまで時刻を伏せる（NextStartKnown=false）
+	Next           *sky.Window
+	NextStartKnown bool
+	Sunrise        *time.Time
+	Sunset         *time.Time
+}
+
+// loadTimeZone は端末から送られたタイムゾーン名を読み込む（空なら日本時間）
+func loadTimeZone(name string) (*time.Location, string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = sky.DefaultTimeZone
+	}
+	// "Local" は サーバーのタイムゾーンになってしまうので受け付けない
+	if name == "Local" || len(name) > 64 {
+		return nil, "", fmt.Errorf("%w: invalid time_zone", ErrInvalidInput)
+	}
+	tz, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: invalid time_zone", ErrInvalidInput)
+	}
+	return tz, name, nil
+}
+
+func validateLocation(lat, lng *float64) error {
+	if (lat == nil) != (lng == nil) {
+		return fmt.Errorf("%w: latitude and longitude must be set together", ErrInvalidInput)
+	}
+	if lat != nil && (*lat < -90 || *lat > 90 || *lng < -180 || *lng > 180) {
+		return fmt.Errorf("%w: location is out of range", ErrInvalidInput)
+	}
+	return nil
+}
+
+func toSkyLocation(lat, lng *float64) *sky.Location {
+	if lat == nil || lng == nil {
+		return nil
+	}
+	return &sky.Location{Latitude: *lat, Longitude: *lng}
+}
+
+// CurrentTimeSlot は今の時間帯と次の時間帯を返す
+func (s *PostService) CurrentTimeSlot(ctx context.Context, lat, lng *float64, timeZone string) (*TimeSlotStatus, error) {
+	if err := validateLocation(lat, lng); err != nil {
+		return nil, err
+	}
+	tz, _, err := loadTimeZone(timeZone)
+	if err != nil {
+		return nil, err
+	}
+	if s.schedule == nil {
+		return nil, ErrTimeSlotsDisabled
+	}
+
+	res := sky.Resolve(s.now(), toSkyLocation(lat, lng), tz, s.schedule)
+	status := &TimeSlotStatus{
+		Current: res.Current,
+		Next:    res.Next,
+		Sunrise: res.Sunrise,
+		Sunset:  res.Sunset,
+	}
+	if res.Next != nil {
+		status.NextStartKnown = res.Next.IsSunBased()
+	}
+	return status, nil
 }
 
 // CreateUploadURL は投稿画像をアップロードするための署名付きURLを発行する
@@ -131,12 +226,20 @@ func (s *PostService) CreatePost(ctx context.Context, userID string, input Creat
 		return nil, fmt.Errorf("%w: captured_at must be within the last 24 hours", ErrInvalidInput)
 	}
 
-	if (input.Latitude == nil) != (input.Longitude == nil) {
-		return nil, fmt.Errorf("%w: latitude and longitude must be set together", ErrInvalidInput)
+	if err := validateLocation(input.Latitude, input.Longitude); err != nil {
+		return nil, err
 	}
-	if input.Latitude != nil {
-		if *input.Latitude < -90 || *input.Latitude > 90 || *input.Longitude < -180 || *input.Longitude > 180 {
-			return nil, fmt.Errorf("%w: location is out of range", ErrInvalidInput)
+	tz, tzName, err := loadTimeZone(input.TimeZone)
+	if err != nil {
+		return nil, err
+	}
+
+	// 撮影時刻が時間帯の中か（早朝・夕方は日の出・日の入りの前後15分、昼・夜は通知から2時間）
+	var slot sky.Resolution
+	if s.schedule != nil {
+		slot = sky.Resolve(input.CapturedAt, toSkyLocation(input.Latitude, input.Longitude), tz, s.schedule)
+		if slot.Current == nil || now.After(slot.Current.End.Add(timeSlotPostGrace)) {
+			return nil, ErrOutsideTimeSlot
 		}
 	}
 
@@ -159,12 +262,37 @@ func (s *PostService) CreatePost(ctx context.Context, userID string, input Creat
 		CapturedAt: input.CapturedAt.UTC(),
 		Latitude:   input.Latitude,
 		Longitude:  input.Longitude,
+		TimeZone:   tzName,
 	}
+	if slot.Current != nil {
+		post.TimeSlot = string(slot.Current.Slot)
+		post.SlotDate = slot.Current.Date
+		post.SunriseAt = slot.Sunrise
+		post.SunsetAt = slot.Sunset
+	}
+	post.Weather = s.fetchWeather(ctx, post)
+
 	if err := s.postRepo.Create(ctx, post); err != nil {
 		return nil, fmt.Errorf("could not create post: %w", err)
 	}
 
 	return s.toView(ctx, post)
+}
+
+// fetchWeather は撮影地・撮影時刻の天気を取る。失敗しても投稿はできるようにする
+func (s *PostService) fetchWeather(ctx context.Context, post *model.Post) *model.PostWeather {
+	if s.weather == nil || !post.HasLocation() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, weatherTimeout)
+	defer cancel()
+
+	w, err := s.weather.At(ctx, *post.Latitude, *post.Longitude, post.CapturedAt)
+	if err != nil {
+		log.Printf("could not get weather for a new post: %v", err)
+		return nil
+	}
+	return &model.PostWeather{Code: w.Code, TemperatureC: w.TemperatureC, CloudCover: w.CloudCover}
 }
 
 func (s *PostService) GetPost(ctx context.Context, id string) (*PostView, error) {

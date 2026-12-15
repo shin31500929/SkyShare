@@ -15,6 +15,8 @@ var (
 	ErrImageKeyAlreadyUsed = domain.ErrImageKeyAlreadyUsed
 	ErrForbidden           = errors.New("forbidden")
 	ErrImageNotUploaded    = errors.New("image has not been uploaded")
+	ErrOutsideTimeSlot     = errors.New("captured outside of the time slots")
+	ErrTimeSlotsDisabled   = errors.New("time slots are not enabled")
 
 	ErrCannotFollowSelf = domain.ErrCannotFollowSelf
 )

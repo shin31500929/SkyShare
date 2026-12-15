@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 
@@ -12,6 +13,7 @@ import (
 	"skyshare/internal/handler/dto"
 	"skyshare/internal/middleware"
 	"skyshare/internal/service"
+	"skyshare/internal/sky"
 )
 
 type PostService interface {
@@ -21,6 +23,7 @@ type PostService interface {
 	ListPosts(ctx context.Context, userID, cursor string, limit int) (*service.PostPage, error)
 	ListFeed(ctx context.Context, viewerID, cursor string, limit int) (*service.PostPage, error)
 	DeletePost(ctx context.Context, userID, postID string) error
+	CurrentTimeSlot(ctx context.Context, lat, lng *float64, timeZone string) (*service.TimeSlotStatus, error)
 }
 
 type PostHandler struct {
@@ -90,6 +93,7 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 		CapturedAt: req.CapturedAt,
 		Latitude:   req.Latitude,
 		Longitude:  req.Longitude,
+		TimeZone:   req.TimeZone,
 	})
 	if err != nil {
 		writePostError(c, err)
@@ -205,6 +209,13 @@ func writePostError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrInvalidInput):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, service.ErrOutsideTimeSlot):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{
+			"error": "it is not a time slot for posting",
+			"code":  "outside_time_slot",
+		})
+	case errors.Is(err, service.ErrTimeSlotsDisabled):
+		c.JSON(http.StatusNotFound, gin.H{"error": "time slots are not enabled"})
 	case errors.Is(err, service.ErrImageNotUploaded):
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "image has not been uploaded"})
 	case errors.Is(err, service.ErrImageKeyAlreadyUsed):
@@ -241,5 +252,67 @@ func toPostResponse(view *service.PostView, viewerID string) dto.PostResponse {
 	if isMine && post.HasLocation() {
 		res.Location = &dto.LocationResponse{Latitude: *post.Latitude, Longitude: *post.Longitude}
 	}
+	if post.TimeSlot != "" {
+		slot, date := post.TimeSlot, post.SlotDate
+		res.TimeSlot, res.SlotDate = &slot, &date
+	}
+	res.SunriseAt, res.SunsetAt = post.SunriseAt, post.SunsetAt
+	if post.Weather != nil {
+		res.Weather = &dto.WeatherResponse{
+			Code:         post.Weather.Code,
+			TemperatureC: post.Weather.TemperatureC,
+			CloudCover:   post.Weather.CloudCover,
+		}
+	}
 	return res
+}
+
+// GET /time-slots/current?latitude=..&longitude=..&time_zone=Asia/Tokyo
+// 今が投稿できる時間帯か、次はいつかを返す
+func (h *PostHandler) CurrentTimeSlot(c *gin.Context) {
+	lat, err := optionalFloat(c.Query("latitude"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid latitude"})
+		return
+	}
+	lng, err := optionalFloat(c.Query("longitude"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid longitude"})
+		return
+	}
+
+	status, err := h.postService.CurrentTimeSlot(c.Request.Context(), lat, lng, c.Query("time_zone"))
+	if err != nil {
+		writePostError(c, err)
+		return
+	}
+
+	res := dto.TimeSlotStatusResponse{SunriseAt: status.Sunrise, SunsetAt: status.Sunset}
+	if status.Current != nil {
+		res.Current = toWindowResponse(status.Current, true)
+	}
+	if status.Next != nil {
+		res.Next = toWindowResponse(status.Next, status.NextStartKnown)
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func toWindowResponse(w *sky.Window, revealTimes bool) *dto.TimeSlotWindowResponse {
+	res := &dto.TimeSlotWindowResponse{Slot: string(w.Slot), Date: w.Date}
+	if revealTimes {
+		start, end := w.Start, w.End
+		res.StartsAt, res.EndsAt = &start, &end
+	}
+	return res
+}
+
+func optionalFloat(v string) (*float64, error) {
+	if v == "" {
+		return nil, nil
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil, errors.New("invalid number")
+	}
+	return &f, nil
 }

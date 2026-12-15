@@ -20,7 +20,9 @@ import (
 	"skyshare/internal/model"
 	"skyshare/internal/repository"
 	"skyshare/internal/service"
+	"skyshare/internal/sky"
 	"skyshare/internal/storage"
+	"skyshare/internal/weather"
 )
 
 // アップロードURL発行 → 画像PUT → 投稿 → 一覧 → 取得 → 削除 を、
@@ -65,7 +67,12 @@ func TestPostFlow_PostgreSQLIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	postHandler := NewPostHandler(service.NewPostService(repository.NewPostRepository(pool), store))
+	// 今がちょうど「昼」の枠に入るようにする（日本時間で今の30分前から2時間）
+	postHandler := NewPostHandler(service.NewPostService(
+		repository.NewPostRepository(pool), store,
+		service.WithTimeSlots(scheduleCoveringNow(-30*time.Minute)),
+		service.WithWeather(fixedWeather{}),
+	))
 	localHandler := NewLocalUploadHandler(store)
 
 	router := gin.New()
@@ -166,6 +173,19 @@ func TestPostFlow_PostgreSQLIntegration(t *testing.T) {
 	if !first.IsMine || first.Location == nil || first.Author.ID != alice.ID || first.Caption != "朝焼け" {
 		t.Fatalf("unexpected created post: %+v", first)
 	}
+	// 時間帯・天気・日の出/日の入りが付く（日の出・日の入りの前後15分なら早朝・夕方になる）
+	if first.TimeSlot == nil || first.SlotDate == nil || first.SunriseAt == nil || first.SunsetAt == nil {
+		t.Fatalf("time slot should be attached: %+v", first)
+	}
+	if first.Weather == nil || first.Weather.Code != 2 || first.Weather.TemperatureC != 8.5 || first.Weather.CloudCover != 40 {
+		t.Fatalf("weather should be attached: %+v", first.Weather)
+	}
+	rec0 := do(http.MethodGet, "/posts/"+first.ID, tokenOf(alice), nil, nil)
+	var reloaded dto.PostResponse
+	decode(rec0, &reloaded)
+	if reloaded.TimeSlot == nil || *reloaded.TimeSlot != *first.TimeSlot || reloaded.Weather == nil || *reloaded.Weather != *first.Weather {
+		t.Fatalf("time slot and weather should be stored: %+v", reloaded)
+	}
 	if !strings.HasPrefix(first.ImageURL, "http://api.test"+storage.LocalPathPrefix) {
 		t.Fatalf("unexpected image URL %q", first.ImageURL)
 	}
@@ -252,5 +272,91 @@ func TestPostFlow_PostgreSQLIntegration(t *testing.T) {
 	rec = do(http.MethodGet, "/posts", "", nil, nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+}
+
+// fixedWeather はテスト用の天気（一部曇り 8.5℃ 雲量40%）
+type fixedWeather struct{}
+
+func (fixedWeather) At(context.Context, float64, float64, time.Time) (*weather.Weather, error) {
+	return &weather.Weather{Code: 2, TemperatureC: 8.5, CloudCover: 40}, nil
+}
+
+// scheduleCoveringNow は、昼の枠が「今 + shift」から始まるスケジュールを返す（日本時間）
+func scheduleCoveringNow(shift time.Duration) *sky.Schedule {
+	jst := time.FixedZone("JST", 9*60*60)
+	now := time.Now().In(jst)
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, jst)
+	// マイナスや24時間以上でも、その日の0時からの時間として扱われる
+	offset := now.Add(shift).Sub(midnight).Truncate(time.Minute)
+	return sky.NewFixedSchedule(offset, offset+12*time.Hour)
+}
+
+// 時間帯の外では投稿できず、今の時間帯を問い合わせられる
+func TestPostHandler_TimeSlots_PostgreSQLIntegration(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	pool, userService := setupUserIntegrationTest(t)
+	ctx := context.Background()
+
+	u := &model.User{Username: "ts_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12], DisplayName: "時間帯"}
+	if err := userService.CreateUser(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DELETE FROM users WHERE id = $1", u.ID) })
+
+	jwtManager, err := auth.NewJWTManager("01234567890123456789012345678901", "skyshare-test", "skyshare-api", 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _ := jwtManager.GenerateAccessToken(u.ID)
+
+	store, err := storage.NewLocalStorage(t.TempDir(), "http://api.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 昼・夜の枠を今から3時間後・15時間後にして、今はどの枠にも入らないようにする
+	h := NewPostHandler(service.NewPostService(
+		repository.NewPostRepository(pool), store,
+		service.WithTimeSlots(scheduleCoveringNow(3*time.Hour)),
+	))
+	router := gin.New()
+	authed := router.Group("/", middleware.AuthRequired(jwtManager))
+	authed.POST("/posts", h.CreatePost)
+	authed.GET("/time-slots/current", h.CurrentTimeSlot)
+
+	key := "posts/" + u.ID + "/" + uuid.NewString() + ".jpg"
+	body, _ := json.Marshal(dto.CreatePostRequest{ImageKey: key, CapturedAt: time.Now(), TimeZone: "Asia/Tokyo"})
+	req := httptest.NewRequest(http.MethodPost, "/posts", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "outside_time_slot") {
+		t.Fatalf("expected 422 outside_time_slot, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 位置情報なし：今は枠の外、次は昼だが時刻は伏せる
+	req = httptest.NewRequest(http.MethodGet, "/time-slots/current?time_zone=Asia/Tokyo", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("time slot: %d %s", rec.Code, rec.Body.String())
+	}
+	var status dto.TimeSlotStatusResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Current != nil || status.Next == nil || status.Next.Slot != "day" || status.Next.StartsAt != nil || status.SunriseAt != nil {
+		t.Fatalf("unexpected status: %s", rec.Body.String())
+	}
+
+	// 不正なタイムゾーン
+	req = httptest.NewRequest(http.MethodGet, "/time-slots/current?time_zone=Mars/Base", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for bad time zone, got %d", rec.Code)
 	}
 }

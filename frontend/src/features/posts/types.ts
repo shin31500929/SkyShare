@@ -15,6 +15,38 @@ export interface Post {
   is_mine: boolean;
   /** 本人の投稿にだけ返る */
   location: { latitude: number; longitude: number } | null;
+  /** 時間帯（この機能より前の投稿は null） */
+  time_slot: TimeSlot | null;
+  slot_date: string | null;
+  /** 撮影地のその日の日の出・日の入り */
+  sunrise_at: string | null;
+  sunset_at: string | null;
+  /** 撮影時の天気（位置情報なし・取得失敗なら null） */
+  weather: PostWeather | null;
+}
+
+export type TimeSlot = 'morning' | 'day' | 'evening' | 'night';
+
+export interface PostWeather {
+  /** WMO天気コード */
+  code: number;
+  temperature_c: number;
+  cloud_cover: number;
+}
+
+/** GET /time-slots/current の時間帯1つ分。昼・夜は始まるまで時刻が null */
+export interface TimeSlotWindow {
+  slot: TimeSlot;
+  date: string;
+  starts_at: string | null;
+  ends_at: string | null;
+}
+
+export interface TimeSlotStatus {
+  current: TimeSlotWindow | null;
+  next: TimeSlotWindow | null;
+  sunrise_at: string | null;
+  sunset_at: string | null;
 }
 
 export interface PostList {
@@ -36,6 +68,8 @@ export interface CreatePostInput {
   captured_at: string;
   latitude?: number;
   longitude?: number;
+  /** 端末のタイムゾーン（IANA名） */
+  time_zone: string;
 }
 
 /** 投稿する画像（端末のURI と 種類・サイズ） */
