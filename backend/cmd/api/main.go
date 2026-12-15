@@ -24,6 +24,7 @@ import (
 	"skyshare/internal/oauth"
 	"skyshare/internal/repository"
 	"skyshare/internal/service"
+	"skyshare/internal/storage"
 )
 
 func main() {
@@ -116,6 +117,21 @@ func run() error {
 	}
 	oauthHandler := handler.NewOAuthHandler(oauthService)
 
+	// 投稿画像の保存先（R2 / ローカル）
+	imageStorage, localStorage, err := storageFromEnv()
+	if err != nil {
+		return fmt.Errorf("storage initialization failed: %w", err)
+	}
+
+	postRepository := repository.NewPostRepository(pool)
+	postService := service.NewPostService(postRepository, imageStorage)
+	postHandler := handler.NewPostHandler(postService)
+
+	var localUploadHandler *handler.LocalUploadHandler
+	if localStorage != nil {
+		localUploadHandler = handler.NewLocalUploadHandler(localStorage)
+	}
+
 	// CORS configuration
 	allowedOrigins := strings.Split(
 		os.Getenv("CORS_ALLOWED_ORIGINS"),
@@ -131,8 +147,6 @@ func run() error {
 	router := gin.Default() //Ginの初期化
 
 	router.Use(corsMiddleware)
-
-	router.Use(maxRequestBodySize(1 << 20))
 
 	// Health check
 	router.GET("/health", func(c *gin.Context) {
@@ -164,6 +178,8 @@ func run() error {
 		user:         userHandler,
 		auth:         authHandler,
 		oauth:        oauthHandler,
+		post:         postHandler,
+		localUploads: localUploadHandler,
 		authRequired: middleware.AuthRequired(jwtManager),
 	})
 
@@ -221,23 +237,84 @@ type routeHandlers struct {
 	user         *handler.UserHandler
 	auth         *handler.AuthHandler
 	oauth        *handler.OAuthHandler
+	post         *handler.PostHandler
+	localUploads *handler.LocalUploadHandler // STORAGE_DRIVER=local のときだけ
 	authRequired gin.HandlerFunc
 }
 
 // APIのルーティングを登録する
 // ユーザーの作成はOAuthログイン（初回）で行うため、POST /users は公開しない
 func registerRoutes(router *gin.Engine, h routeHandlers) {
+	// JSON APIはリクエストボディを1MBまでに制限する
+	// （画像本体はAPIを通さず、署名付きURLへ直接アップロードする）
+	api := router.Group("/", maxRequestBodySize(1<<20))
+
 	// Public routes
-	router.GET("/users/:id", h.user.GetUser)
+	api.GET("/users/:id", h.user.GetUser)
 
 	// Auth routes
-	router.POST("/auth/oauth/:provider", h.oauth.Login)
-	router.POST("/auth/refresh", h.auth.Refresh)
-	router.POST("/auth/logout", h.auth.Logout)
+	api.POST("/auth/oauth/:provider", h.oauth.Login)
+	api.POST("/auth/refresh", h.auth.Refresh)
+	api.POST("/auth/logout", h.auth.Logout)
 
 	// Authenticated routes
-	authenticated := router.Group("/", h.authRequired)
+	authenticated := api.Group("/", h.authRequired)
 	authenticated.GET("/auth/me", h.user.Me)
+
+	// Posts
+	authenticated.POST("/uploads/presigned-url", h.post.CreateUploadURL)
+	authenticated.POST("/posts", h.post.CreatePost)
+	authenticated.GET("/posts", h.post.ListPosts)
+	authenticated.GET("/posts/:id", h.post.GetPost)
+	authenticated.DELETE("/posts/:id", h.post.DeletePost)
+	authenticated.GET("/users/:id/posts", h.post.ListUserPosts)
+
+	// ローカル保存時の画像アップロード・配信（署名付きURLで認可するのでBearerは不要）
+	if h.localUploads != nil {
+		router.PUT(storage.LocalPathPrefix+"*key", h.localUploads.Upload)
+		router.GET(storage.LocalPathPrefix+"*key", h.localUploads.Serve)
+	}
+}
+
+// 環境変数から画像の保存先を作る
+// STORAGE_DRIVER=local（既定）：APIサーバーのディスクに保存（開発用）
+// STORAGE_DRIVER=r2：Cloudflare R2 に保存
+func storageFromEnv() (storage.Storage, *storage.LocalStorage, error) {
+	driver := strings.ToLower(strings.TrimSpace(os.Getenv("STORAGE_DRIVER")))
+
+	switch driver {
+	case "", "local":
+		dir := strings.TrimSpace(os.Getenv("LOCAL_STORAGE_DIR"))
+		if dir == "" {
+			dir = "./data/uploads"
+		}
+		baseURL := strings.TrimSpace(os.Getenv("API_PUBLIC_URL"))
+		if baseURL == "" {
+			baseURL = "http://localhost:8080"
+		}
+		local, err := storage.NewLocalStorage(dir, baseURL)
+		if err != nil {
+			return nil, nil, err
+		}
+		log.Printf("Storing post images locally in %s", dir)
+		return local, local, nil
+
+	case "r2":
+		r2, err := storage.NewR2Storage(storage.R2Config{
+			AccountID:       strings.TrimSpace(os.Getenv("R2_ACCOUNT_ID")),
+			AccessKeyID:     strings.TrimSpace(os.Getenv("R2_ACCESS_KEY_ID")),
+			SecretAccessKey: strings.TrimSpace(os.Getenv("R2_SECRET_ACCESS_KEY")),
+			Bucket:          strings.TrimSpace(os.Getenv("R2_BUCKET")),
+			PublicBaseURL:   strings.TrimSpace(os.Getenv("R2_PUBLIC_BASE_URL")),
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return r2, nil, nil
+
+	default:
+		return nil, nil, fmt.Errorf("unknown STORAGE_DRIVER %q (use local or r2)", driver)
+	}
 }
 
 // 環境変数から有効なOAuthプロバイダーを生成する（未設定のプロバイダーは無効）
