@@ -52,6 +52,13 @@ func (stubPostService) CurrentTimeSlot(context.Context, *float64, *float64, stri
 	return &service.TimeSlotStatus{}, nil
 }
 
+type stubPushDeviceService struct{}
+
+func (stubPushDeviceService) Register(context.Context, string, service.RegisterPushDeviceInput) error {
+	return nil
+}
+func (stubPushDeviceService) Unregister(context.Context, string, string) error { return nil }
+
 type stubNotificationService struct{}
 
 func (stubNotificationService) GetSettings(context.Context, string) (model.NotificationSettings, error) {
@@ -112,6 +119,7 @@ func TestRegisterRoutes(t *testing.T) {
 		post:         handler.NewPostHandler(stubPostService{}),
 		follow:       handler.NewFollowHandler(stubFollowService{}),
 		notification: handler.NewNotificationHandler(stubNotificationService{}),
+		pushDevice:   handler.NewPushDeviceHandler(stubPushDeviceService{}),
 		authRequired: middleware.AuthRequired(jwtManager),
 	})
 
@@ -161,13 +169,16 @@ func TestRegisterRoutes(t *testing.T) {
 		{"update notification settings with valid token", http.MethodPatch, "/settings/notifications", token, http.StatusOK},
 		{"user search requires authentication", http.MethodGet, "/search/users?q=sky", "", http.StatusUnauthorized},
 		{"user search with valid token", http.MethodGet, "/search/users?q=sky", token, http.StatusOK},
+		{"push token requires authentication", http.MethodPut, "/devices/push-token", "", http.StatusUnauthorized},
+		{"register push token with valid token", http.MethodPut, "/devices/push-token", token, http.StatusNoContent},
+		{"unregister push token with valid token", http.MethodDelete, "/devices/push-token", token, http.StatusNoContent},
 		{"local uploads are off unless STORAGE_DRIVER=local", http.MethodGet, "/uploads/local/x.jpg", "", http.StatusNotFound},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var req *http.Request
-			if tt.method == http.MethodPost || tt.method == http.MethodPatch {
+			if tt.method == http.MethodPost || tt.method == http.MethodPatch || tt.method == http.MethodPut || (tt.method == http.MethodDelete && strings.HasPrefix(tt.path, "/devices/")) {
 				req = httptest.NewRequest(tt.method, tt.path, strings.NewReader("{}"))
 				req.Header.Set("Content-Type", "application/json")
 			} else {
@@ -202,6 +213,7 @@ func TestRegisterRoutes_BodyLimit(t *testing.T) {
 		post:         handler.NewPostHandler(stubPostService{}),
 		follow:       handler.NewFollowHandler(stubFollowService{}),
 		notification: handler.NewNotificationHandler(stubNotificationService{}),
+		pushDevice:   handler.NewPushDeviceHandler(stubPushDeviceService{}),
 		authRequired: middleware.AuthRequired(jwtManager),
 	})
 

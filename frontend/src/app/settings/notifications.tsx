@@ -11,6 +11,7 @@ import {
   updateNotificationSettings,
   type NotificationSettings,
 } from '../../features/notifications/notificationsApi';
+import { pushSupported, registerForPush, type PushStatus } from '../../features/notifications/push';
 import { TIME_SLOT_LABELS } from '../../features/posts/skyLabels';
 import { ScreenHeader } from '../../shared/components/ScreenHeader';
 import { colors } from '../../shared/theme/colors';
@@ -28,10 +29,17 @@ function Settings() {
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pushStatus, setPushStatus] = useState<PushStatus | null>(pushSupported ? null : 'unsupported');
 
   useEffect(() => {
     getNotificationSettings(authorizedRequest)
-      .then(setSettings)
+      .then((loaded) => {
+        setSettings(loaded);
+        // この端末に届く状態か確認する（許可はまだ求めない）
+        if (loaded.time_slots && pushSupported) {
+          registerForPush(authorizedRequest, false).then(setPushStatus);
+        }
+      })
       .catch((err) => setError(toMessage(err, '設定を読み込めませんでした')));
   }, [authorizedRequest]);
 
@@ -43,6 +51,10 @@ function Settings() {
     setError(null);
     try {
       setSettings(await updateNotificationSettings(authorizedRequest, { time_slots: value }));
+      // オンにしたら、この端末で通知を受け取れるようにする（ここで通知の許可を聞く）
+      if (value && pushSupported) {
+        setPushStatus(await registerForPush(authorizedRequest, true));
+      }
     } catch (err) {
       setSettings(previous);
       setError(toMessage(err, '設定を保存できませんでした'));
@@ -79,9 +91,10 @@ function Settings() {
                 );
               })}
             </View>
-            <Text style={styles.hint}>
-              通知をオフにしても、時間帯の中ならいつも通り投稿できます。スマホへの通知は今後のアップデートで届くようになります。
-            </Text>
+            {pushStatus && pushStatus !== 'registered' && (settings.time_slots || pushStatus === 'unsupported') ? (
+              <Text style={styles.warning}>{PUSH_STATUS_TEXT[pushStatus]}</Text>
+            ) : null}
+            <Text style={styles.hint}>通知をオフにしても、時間帯の中ならいつも通り投稿できます。</Text>
           </View>
         ) : error ? null : (
           <ActivityIndicator color={colors.sky} style={styles.loading} />
@@ -96,6 +109,14 @@ function Settings() {
     </SafeAreaView>
   );
 }
+
+const PUSH_STATUS_TEXT: Record<Exclude<PushStatus, 'registered'>, string> = {
+  unsupported: 'Web版には通知が届きません。スマホのアプリで同じアカウントにログインすると受け取れます。',
+  denied: 'この端末では通知が許可されていません。端末の「設定」から SkyShare の通知をオンにしてください。',
+  'not-asked': 'この端末ではまだ通知を受け取れません。一度オフにしてからオンにすると、通知の許可を求めます。',
+  'no-project': 'アプリの通知の設定（EASのプロジェクトID）がまだ完了していないため、通知を受け取れません。',
+  failed: 'この端末を通知先に登録できませんでした。時間をおいて開き直してください。',
+};
 
 function toMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
@@ -141,6 +162,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     color: colors.subText,
+  },
+  warning: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#8A5A00',
+    backgroundColor: '#FFF6E5',
+    borderRadius: 10,
+    padding: 10,
   },
   slots: {
     gap: 4,

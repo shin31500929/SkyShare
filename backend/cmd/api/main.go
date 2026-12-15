@@ -24,6 +24,7 @@ import (
 	"skyshare/internal/database"
 	"skyshare/internal/handler"
 	"skyshare/internal/middleware"
+	"skyshare/internal/notify"
 	"skyshare/internal/oauth"
 	"skyshare/internal/repository"
 	"skyshare/internal/service"
@@ -144,6 +145,21 @@ func run() error {
 	notificationService := service.NewNotificationService(repository.NewNotificationSettingsRepository(pool))
 	notificationHandler := handler.NewNotificationHandler(notificationService)
 
+	// プッシュ通知：端末の登録と、時間帯の始まりに通知を送る処理
+	pushDeviceRepository := repository.NewPushDeviceRepository(pool)
+	pushDeviceHandler := handler.NewPushDeviceHandler(service.NewPushDeviceService(pushDeviceRepository))
+	if pushNotificationsEnabled() {
+		sender := notify.NewExpoClient(
+			strings.TrimSpace(os.Getenv("EXPO_PUSH_URL")),
+			os.Getenv("EXPO_ACCESS_TOKEN"),
+			nil,
+		)
+		go notify.NewNotifier(pushDeviceRepository, sender, schedule).Run(ctx)
+		log.Println("Push notifications are enabled")
+	} else {
+		log.Println("Push notifications are disabled (PUSH_NOTIFICATIONS=off)")
+	}
+
 	followRepository := repository.NewFollowRepository(pool)
 	followService := service.NewFollowService(followRepository)
 	followHandler := handler.NewFollowHandler(followService)
@@ -201,6 +217,7 @@ func run() error {
 		oauth:        oauthHandler,
 		post:         postHandler,
 		notification: notificationHandler,
+		pushDevice:   pushDeviceHandler,
 		follow:       followHandler,
 		localUploads: localUploadHandler,
 		authRequired: middleware.AuthRequired(jwtManager),
@@ -263,6 +280,7 @@ type routeHandlers struct {
 	post         *handler.PostHandler
 	follow       *handler.FollowHandler
 	notification *handler.NotificationHandler
+	pushDevice   *handler.PushDeviceHandler
 	localUploads *handler.LocalUploadHandler // STORAGE_DRIVER=local のときだけ
 	authRequired gin.HandlerFunc
 }
@@ -299,6 +317,8 @@ func registerRoutes(router *gin.Engine, h routeHandlers) {
 	authenticated.GET("/time-slots/current", h.post.CurrentTimeSlot)
 	authenticated.GET("/settings/notifications", h.notification.GetSettings)
 	authenticated.PATCH("/settings/notifications", h.notification.UpdateSettings)
+	authenticated.PUT("/devices/push-token", h.pushDevice.Register)
+	authenticated.DELETE("/devices/push-token", h.pushDevice.Unregister)
 
 	// Follows
 	authenticated.GET("/users/:id/profile", h.follow.GetProfile)
@@ -480,5 +500,15 @@ func weatherClientFromEnv() weather.Client {
 		return nil
 	default:
 		return weather.NewOpenMeteo(strings.TrimSpace(os.Getenv("WEATHER_API_BASE_URL")), nil)
+	}
+}
+
+// PUSH_NOTIFICATIONS=on（既定）/ off
+func pushNotificationsEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("PUSH_NOTIFICATIONS"))) {
+	case "off", "false", "0", "disabled":
+		return false
+	default:
+		return true
 	}
 }

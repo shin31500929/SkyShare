@@ -442,3 +442,111 @@ func TestNotificationSettings_PostgreSQLIntegration(t *testing.T) {
 		t.Fatalf("turn back on: %d %+v", code, res)
 	}
 }
+
+// プッシュ通知の端末登録：登録・付け替え・位置の丸め・通知オフ・送信記録・解除
+func TestPushDevices_PostgreSQLIntegration(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	pool, userService := setupUserIntegrationTest(t)
+	ctx := context.Background()
+
+	newUser := func(prefix string) *model.User {
+		u := &model.User{Username: prefix + strings.ReplaceAll(uuid.NewString(), "-", "")[:12], DisplayName: "端末"}
+		if err := userService.CreateUser(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DELETE FROM users WHERE id = $1", u.ID) })
+		return u
+	}
+	alice, bob := newUser("pa_"), newUser("pb_")
+
+	jwtManager, err := auth.NewJWTManager("01234567890123456789012345678901", "skyshare-test", "skyshare-api", 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := repository.NewPushDeviceRepository(pool)
+	h := NewPushDeviceHandler(service.NewPushDeviceService(repo))
+	router := gin.New()
+	router.PUT("/devices/push-token", middleware.AuthRequired(jwtManager), h.Register)
+	router.DELETE("/devices/push-token", middleware.AuthRequired(jwtManager), h.Unregister)
+
+	call := func(method string, u *model.User, body string) int {
+		token, _ := jwtManager.GenerateAccessToken(u.ID)
+		req := httptest.NewRequest(method, "/devices/push-token", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	pushToken := "ExponentPushToken[" + strings.ReplaceAll(uuid.NewString(), "-", "") + "]"
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DELETE FROM push_devices WHERE token = $1", pushToken) })
+
+	if code := call(http.MethodPut, alice, `{"token":"`+pushToken+`","platform":"ios","time_zone":"Asia/Tokyo","latitude":35.68123,"longitude":139.76712}`); code != http.StatusNoContent {
+		t.Fatalf("register: %d", code)
+	}
+	if code := call(http.MethodPut, alice, `{"token":"not-a-token","platform":"ios","time_zone":"Asia/Tokyo"}`); code != http.StatusBadRequest {
+		t.Fatalf("invalid token should be 400, got %d", code)
+	}
+	if code := call(http.MethodPut, alice, `{"token":"`+pushToken+`","platform":"web","time_zone":"Asia/Tokyo"}`); code != http.StatusBadRequest {
+		t.Fatalf("web platform should be 400, got %d", code)
+	}
+
+	findMine := func() *model.PushDevice {
+		devices, err := repo.ListNotifiable(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range devices {
+			if d.Token == pushToken {
+				return d
+			}
+		}
+		return nil
+	}
+	d := findMine()
+	if d == nil || d.UserID != alice.ID || d.Latitude == nil || *d.Latitude != 35.68 || *d.Longitude != 139.77 {
+		t.Fatalf("location should be rounded to 2 decimals: %+v", d)
+	}
+
+	// 同じ端末で Bob がログインし直したら付け替わる
+	if code := call(http.MethodPut, bob, `{"token":"`+pushToken+`","platform":"android","time_zone":"Asia/Tokyo"}`); code != http.StatusNoContent {
+		t.Fatalf("re-register: %d", code)
+	}
+	if d = findMine(); d == nil || d.UserID != bob.ID || d.Latitude != nil || d.Platform != "android" {
+		t.Fatalf("device should move to bob: %+v", d)
+	}
+
+	// 通知をオフにすると対象外
+	if err := repository.NewNotificationSettingsRepository(pool).Save(ctx, bob.ID, model.NotificationSettings{TimeSlots: false}); err != nil {
+		t.Fatal(err)
+	}
+	if findMine() != nil {
+		t.Fatal("device of a user who turned notifications off must not be listed")
+	}
+
+	// 送信記録は1回だけ
+	first, err := repo.MarkDelivered(ctx, bob.ID, "day", "2026-12-15")
+	if err != nil || !first {
+		t.Fatalf("first mark: %v %v", first, err)
+	}
+	if again, _ := repo.MarkDelivered(ctx, bob.ID, "day", "2026-12-15"); again {
+		t.Fatal("second mark should be false")
+	}
+
+	// Alice はもう持ち主でないので消せない、Bob は消せる
+	if code := call(http.MethodDelete, alice, `{"token":"`+pushToken+`"}`); code != http.StatusNoContent {
+		t.Fatalf("unregister by alice: %d", code)
+	}
+	var count int
+	_ = pool.QueryRow(ctx, `SELECT COUNT(*) FROM push_devices WHERE token = $1`, pushToken).Scan(&count)
+	if count != 1 {
+		t.Fatal("alice must not remove bob's device")
+	}
+	if code := call(http.MethodDelete, bob, `{"token":"`+pushToken+`"}`); code != http.StatusNoContent {
+		t.Fatalf("unregister by bob: %d", code)
+	}
+	_ = pool.QueryRow(ctx, `SELECT COUNT(*) FROM push_devices WHERE token = $1`, pushToken).Scan(&count)
+	if count != 0 {
+		t.Fatal("device should be removed")
+	}
+}

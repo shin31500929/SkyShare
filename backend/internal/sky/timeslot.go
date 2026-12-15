@@ -70,6 +70,47 @@ func Resolve(t time.Time, loc *Location, tz *time.Location, schedule *Schedule) 
 		tz, _ = time.LoadLocation(DefaultTimeZone)
 	}
 	local := t.In(tz)
+	windows, suns := buildWindows(local, loc, tz, schedule)
+
+	var res Resolution
+	for i := range windows {
+		w := windows[i]
+		if !w.Contains(t) {
+			continue
+		}
+		// 日の出・日の入りの枠が昼・夜と重なるときは、日の出・日の入りを優先する
+		if res.Current == nil || (w.sun && !res.Current.sun) {
+			res.Current = &w
+		}
+	}
+	for i := range windows {
+		if windows[i].Start.After(t) {
+			w := windows[i]
+			res.Next = &w
+			break
+		}
+	}
+
+	date := local.Format("2006-01-02")
+	if res.Current != nil {
+		date = res.Current.Date
+	}
+	if sun, ok := suns[date]; ok && sun.HasRiseSet {
+		res.Sunrise, res.Sunset = &sun.Sunrise, &sun.Sunset
+	}
+	return res
+}
+
+// WindowsAround は時刻 t の現地の前日・当日・翌日の時間帯を、始まる順に返す（通知の予約に使う）
+func WindowsAround(t time.Time, loc *Location, tz *time.Location, schedule *Schedule) []Window {
+	if tz == nil {
+		tz, _ = time.LoadLocation(DefaultTimeZone)
+	}
+	windows, _ := buildWindows(t.In(tz), loc, tz, schedule)
+	return windows
+}
+
+func buildWindows(local time.Time, loc *Location, tz *time.Location, schedule *Schedule) ([]Window, map[string]SunDay) {
 
 	var windows []Window
 	suns := map[string]SunDay{}
@@ -105,33 +146,7 @@ func Resolve(t time.Time, loc *Location, tz *time.Location, schedule *Schedule) 
 
 	sort.SliceStable(windows, func(i, j int) bool { return windows[i].Start.Before(windows[j].Start) })
 
-	var res Resolution
-	for i := range windows {
-		w := windows[i]
-		if !w.Contains(t) {
-			continue
-		}
-		// 日の出・日の入りの枠が昼・夜と重なるときは、日の出・日の入りを優先する
-		if res.Current == nil || (w.sun && !res.Current.sun) {
-			res.Current = &w
-		}
-	}
-	for i := range windows {
-		if windows[i].Start.After(t) {
-			w := windows[i]
-			res.Next = &w
-			break
-		}
-	}
-
-	date := local.Format("2006-01-02")
-	if res.Current != nil {
-		date = res.Current.Date
-	}
-	if sun, ok := suns[date]; ok && sun.HasRiseSet {
-		res.Sunrise, res.Sunset = &sun.Sunrise, &sun.Sunset
-	}
-	return res
+	return windows, suns
 }
 
 func sunWindow(s Slot, date string, center time.Time) Window {
