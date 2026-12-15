@@ -52,6 +52,7 @@ then creates the post with the returned `object_key`.
 | POST | `/uploads/presigned-url` | Bearer | `{"content_type": "image/jpeg", "size_bytes": 123456}` → `{"object_key", "upload_url", "method", "headers", "expires_at"}` (valid 10 min) |
 | POST | `/posts` | Bearer | `{"image_key": "...", "caption": "(optional, ≤500)", "captured_at": "RFC3339", "latitude": 35.6, "longitude": 139.7}` |
 | GET | `/posts?limit=20&cursor=...` | Bearer | All posts, newest first → `{"posts": [...], "next_cursor": "..." \| null}` |
+| GET | `/posts?feed=following` | Bearer | Your own posts + posts of users you follow (same paging) |
 | GET | `/posts/:id` | Bearer | One post |
 | DELETE | `/posts/:id` | Bearer | Own post only (also deletes the image) |
 | GET | `/users/:id/posts` | Bearer | One user's posts (same paging as `/posts`) |
@@ -74,3 +75,17 @@ Apply the new migration to existing databases:
 ```sh
 psql "$DATABASE_URL" -f backend/migrations/000005_posts_image_key_unique.up.sql
 ```
+
+## Follows
+
+No new migration is needed (the `follows` table is in `000001_init`).
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| GET | `/users/:id/profile` | Bearer | User + `follower_count`, `following_count`, `is_me`, `is_following`, `is_followed_by` |
+| PUT | `/users/:id/follow` | Bearer | Follow (idempotent) → updated profile. Following yourself → 400, unknown user → 404 |
+| DELETE | `/users/:id/follow` | Bearer | Unfollow (idempotent) → updated profile |
+| GET | `/users/:id/followers?limit=30&cursor=...` | Bearer | Followers, newest follow first → `{"users": [...], "next_cursor": "..." \| null}` |
+| GET | `/users/:id/following?limit=30&cursor=...` | Bearer | Users they follow (same shape) |
+
+Each user in the lists has `id`, `username`, `display_name`, `bio`, `avatar_key`, `followed_at`, `is_me`, `is_following` (whether *you* follow them).

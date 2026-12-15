@@ -127,6 +127,10 @@ func run() error {
 	postService := service.NewPostService(postRepository, imageStorage)
 	postHandler := handler.NewPostHandler(postService)
 
+	followRepository := repository.NewFollowRepository(pool)
+	followService := service.NewFollowService(followRepository)
+	followHandler := handler.NewFollowHandler(followService)
+
 	var localUploadHandler *handler.LocalUploadHandler
 	if localStorage != nil {
 		localUploadHandler = handler.NewLocalUploadHandler(localStorage)
@@ -179,6 +183,7 @@ func run() error {
 		auth:         authHandler,
 		oauth:        oauthHandler,
 		post:         postHandler,
+		follow:       followHandler,
 		localUploads: localUploadHandler,
 		authRequired: middleware.AuthRequired(jwtManager),
 	})
@@ -238,6 +243,7 @@ type routeHandlers struct {
 	auth         *handler.AuthHandler
 	oauth        *handler.OAuthHandler
 	post         *handler.PostHandler
+	follow       *handler.FollowHandler
 	localUploads *handler.LocalUploadHandler // STORAGE_DRIVER=local のときだけ
 	authRequired gin.HandlerFunc
 }
@@ -268,6 +274,13 @@ func registerRoutes(router *gin.Engine, h routeHandlers) {
 	authenticated.GET("/posts/:id", h.post.GetPost)
 	authenticated.DELETE("/posts/:id", h.post.DeletePost)
 	authenticated.GET("/users/:id/posts", h.post.ListUserPosts)
+
+	// Follows
+	authenticated.GET("/users/:id/profile", h.follow.GetProfile)
+	authenticated.PUT("/users/:id/follow", h.follow.Follow)
+	authenticated.DELETE("/users/:id/follow", h.follow.Unfollow)
+	authenticated.GET("/users/:id/followers", h.follow.ListFollowers)
+	authenticated.GET("/users/:id/following", h.follow.ListFollowing)
 
 	// ローカル保存時の画像アップロード・配信（署名付きURLで認可するのでBearerは不要）
 	if h.localUploads != nil {

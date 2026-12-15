@@ -22,7 +22,9 @@ type PostCursor struct {
 
 // PostListFilter は一覧取得の条件
 type PostListFilter struct {
-	UserID string      // 空なら全ユーザー
+	UserID string // 空なら全ユーザー
+	// FeedOf を指定すると、そのユーザー本人とフォロー中のユーザーの投稿だけにする
+	FeedOf string
 	Before *PostCursor // nilなら最新から
 	Limit  int
 }
@@ -139,6 +141,9 @@ func (r *PostRepository) List(ctx context.Context, filter PostListFilter) ([]*mo
 	query := postSelect + `
 		WHERE ($1::uuid IS NULL OR p.user_id = $1::uuid)
 		  AND ($2::timestamptz IS NULL OR (p.created_at, p.id) < ($2::timestamptz, $3::uuid))
+		  AND ($5::uuid IS NULL
+		       OR p.user_id = $5::uuid
+		       OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $5::uuid AND f.following_id = p.user_id))
 		ORDER BY p.created_at DESC, p.id DESC
 		LIMIT $4
 	`
@@ -153,7 +158,7 @@ func (r *PostRepository) List(ctx context.Context, filter PostListFilter) ([]*mo
 		beforeID = filter.Before.ID
 	}
 
-	rows, err := r.db.Query(ctx, query, userID, beforeAt, beforeID, filter.Limit)
+	rows, err := r.db.Query(ctx, query, userID, beforeAt, beforeID, filter.Limit, nullableUUID(filter.FeedOf))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list posts: %w", err)
 	}

@@ -1,6 +1,8 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { Avatar } from '../../../shared/components/Avatar';
 import { colors } from '../../../shared/theme/colors';
 import { formatPostTime } from '../../../shared/utils/formatTime';
 import type { Post } from '../types';
@@ -9,9 +11,11 @@ interface Props {
   post: Post;
   /** 自分の投稿の削除。失敗したらエラーメッセージを返す */
   onDelete?: (id: string) => Promise<string | null>;
+  /** 投稿者の名前をタップしたらプロフィールへ移動する（プロフィール画面の中では false） */
+  linkToAuthor?: boolean;
 }
 
-export function PostCard({ post, onDelete }: Props) {
+export function PostCard({ post, onDelete, linkToAuthor = true }: Props) {
   // 削除は「削除」→「削除する」の2段階で確認する（Webでも同じ動きにするため Alert は使わない）
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -34,10 +38,14 @@ export function PostCard({ post, onDelete }: Props) {
 
   return (
     <View style={styles.card}>
-      <View style={styles.header}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{name.slice(0, 1)}</Text>
-        </View>
+      <Pressable
+        accessibilityRole={linkToAuthor ? 'link' : undefined}
+        accessibilityLabel={linkToAuthor ? `${name}さんのプロフィール` : undefined}
+        disabled={!linkToAuthor}
+        onPress={() => router.push(`/users/${post.author.id}`)}
+        style={({ pressed }) => [styles.header, pressed && styles.pressed]}
+      >
+        <Avatar name={name} />
         <View style={styles.headerText}>
           <Text style={styles.name} numberOfLines={1}>
             {name}
@@ -46,7 +54,7 @@ export function PostCard({ post, onDelete }: Props) {
             @{post.author.username} · {formatPostTime(post.created_at)}
           </Text>
         </View>
-      </View>
+      </Pressable>
 
       <Image
         source={{ uri: post.image_url }}
@@ -99,18 +107,8 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 12,
   },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.sky,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 16,
+  pressed: {
+    opacity: 0.7,
   },
   headerText: {
     flex: 1,

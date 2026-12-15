@@ -185,6 +185,18 @@ func (s *PostService) ListPosts(ctx context.Context, userID, cursor string, limi
 			return nil, fmt.Errorf("%w: invalid user ID", ErrInvalidInput)
 		}
 	}
+	return s.list(ctx, repository.PostListFilter{UserID: userID}, cursor, limit)
+}
+
+// ListFeed は自分とフォロー中のユーザーの投稿を新しい順に返す（フォロー中タイムライン）
+func (s *PostService) ListFeed(ctx context.Context, viewerID, cursor string, limit int) (*PostPage, error) {
+	if _, err := uuid.Parse(viewerID); err != nil {
+		return nil, fmt.Errorf("%w: invalid user ID", ErrInvalidInput)
+	}
+	return s.list(ctx, repository.PostListFilter{FeedOf: viewerID}, cursor, limit)
+}
+
+func (s *PostService) list(ctx context.Context, filter repository.PostListFilter, cursor string, limit int) (*PostPage, error) {
 	if limit <= 0 {
 		limit = DefaultPostsLimit
 	}
@@ -192,7 +204,7 @@ func (s *PostService) ListPosts(ctx context.Context, userID, cursor string, limi
 		limit = MaxPostsLimit
 	}
 
-	filter := repository.PostListFilter{UserID: userID, Limit: limit + 1} // 1件多く取って続きの有無を判定
+	filter.Limit = limit + 1 // 1件多く取って続きの有無を判定
 	if cursor != "" {
 		before, err := decodePostCursor(cursor)
 		if err != nil {

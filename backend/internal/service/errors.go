@@ -15,4 +15,6 @@ var (
 	ErrImageKeyAlreadyUsed = domain.ErrImageKeyAlreadyUsed
 	ErrForbidden           = errors.New("forbidden")
 	ErrImageNotUploaded    = errors.New("image has not been uploaded")
+
+	ErrCannotFollowSelf = domain.ErrCannotFollowSelf
 )

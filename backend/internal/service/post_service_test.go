@@ -275,3 +275,18 @@ func TestPostService_DeletePost(t *testing.T) {
 		}
 	})
 }
+
+func TestListFeed_UsesFollowingFilter(t *testing.T) {
+	svc, repo, _ := newTestPostService()
+
+	if _, err := svc.ListFeed(context.Background(), postTestUserID, "", 5); err != nil {
+		t.Fatal(err)
+	}
+	if repo.listed.FeedOf != postTestUserID || repo.listed.UserID != "" || repo.listed.Limit != 6 {
+		t.Fatalf("unexpected filter: %+v", repo.listed)
+	}
+
+	if _, err := svc.ListFeed(context.Background(), "nope", "", 5); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput, got %v", err)
+	}
+}

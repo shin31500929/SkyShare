@@ -8,4 +8,6 @@ var (
 
 	ErrPostNotFound        = errors.New("post not found")
 	ErrImageKeyAlreadyUsed = errors.New("image is already used by another post")
+
+	ErrCannotFollowSelf = errors.New("cannot follow yourself")
 )

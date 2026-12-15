@@ -19,6 +19,7 @@ type PostService interface {
 	CreatePost(ctx context.Context, userID string, input service.CreatePostInput) (*service.PostView, error)
 	GetPost(ctx context.Context, id string) (*service.PostView, error)
 	ListPosts(ctx context.Context, userID, cursor string, limit int) (*service.PostPage, error)
+	ListFeed(ctx context.Context, viewerID, cursor string, limit int) (*service.PostPage, error)
 	DeletePost(ctx context.Context, userID, postID string) error
 }
 
@@ -117,8 +118,16 @@ func (h *PostHandler) GetPost(c *gin.Context) {
 }
 
 // GET /posts（全員の新着）
+// GET /posts?feed=following（自分とフォロー中のユーザーの新着）
 func (h *PostHandler) ListPosts(c *gin.Context) {
-	h.list(c, "")
+	switch c.Query("feed") {
+	case "", "all":
+		h.list(c, "", false)
+	case "following":
+		h.list(c, "", true)
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "feed must be all or following"})
+	}
 }
 
 // GET /users/:id/posts
@@ -128,11 +137,16 @@ func (h *PostHandler) ListUserPosts(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user ID"})
 		return
 	}
-	h.list(c, id)
+	h.list(c, id, false)
 }
 
-func (h *PostHandler) list(c *gin.Context, authorID string) {
+// list は投稿一覧を返す。feed なら自分とフォロー中のユーザーの投稿だけ
+func (h *PostHandler) list(c *gin.Context, authorID string, feed bool) {
 	viewerID, _ := currentUserID(c)
+	if feed && viewerID == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
 
 	limit := 0
 	if raw := c.Query("limit"); raw != "" {
@@ -144,7 +158,13 @@ func (h *PostHandler) list(c *gin.Context, authorID string) {
 		limit = n
 	}
 
-	page, err := h.postService.ListPosts(c.Request.Context(), authorID, c.Query("cursor"), limit)
+	var page *service.PostPage
+	var err error
+	if feed {
+		page, err = h.postService.ListFeed(c.Request.Context(), viewerID, c.Query("cursor"), limit)
+	} else {
+		page, err = h.postService.ListPosts(c.Request.Context(), authorID, c.Query("cursor"), limit)
+	}
 	if err != nil {
 		writePostError(c, err)
 		return
