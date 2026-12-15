@@ -52,6 +52,15 @@ func (f *fakeUserService) GetUser(
 	return f.getUser, f.getErr
 }
 
+// UpdateProfileのモック（このファイルのテストでは使わない）
+func (f *fakeUserService) UpdateProfile(
+	ctx context.Context,
+	id string,
+	input service.UpdateProfileInput,
+) (*model.User, error) {
+	return nil, service.ErrInvalidInput
+}
+
 // テスト用のRouterを生成
 func setupTestRouter(userService UserService) *gin.Engine {
 	gin.SetMode(gin.TestMode)

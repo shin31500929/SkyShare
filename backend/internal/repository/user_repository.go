@@ -138,3 +138,64 @@ func nullableString(value string) interface{} {
 
 	return value
 }
+
+// プロフィール（ユーザー名・表示名・自己紹介）を更新し、更新後のユーザーを返す
+func (r *UserRepository) UpdateProfile(
+	ctx context.Context,
+	id string,
+	username string,
+	displayName string,
+	bio string,
+) (*model.User, error) {
+	query := `
+		UPDATE users
+		SET
+			username = $2,
+			display_name = $3,
+			bio = $4,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1
+		RETURNING
+			id::text,
+			username,
+			display_name,
+			COALESCE(bio, ''),
+			COALESCE(avatar_key, ''),
+			created_at,
+			updated_at
+	`
+
+	user := &model.User{}
+	err := r.db.QueryRow(
+		ctx,
+		query,
+		id,
+		username,
+		displayName,
+		nullableString(bio),
+	).Scan(
+		&user.ID,
+		&user.Username,
+		&user.DisplayName,
+		&user.Bio,
+		&user.AvatarKey,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("%w: %w", domain.ErrUserNotFound, err)
+		}
+
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) &&
+			pgErr.Code == "23505" &&
+			pgErr.ConstraintName == "idx_users_username_lower" {
+			return nil, fmt.Errorf("%w: %w", domain.ErrUsernameAlreadyExists, err)
+		}
+
+		return nil, fmt.Errorf("failed to update user profile: %w", err)
+	}
+
+	return user, nil
+}

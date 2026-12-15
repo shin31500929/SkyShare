@@ -5,6 +5,7 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Tex
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '../features/auth/AuthProvider';
+import { isTemporaryUsername } from '../features/profile/profileApi';
 import { PostCard } from '../features/posts/components/PostCard';
 import type { PostSource } from '../features/posts/postsApi';
 import { useTimeline } from '../features/posts/useTimeline';
@@ -49,12 +50,19 @@ function Timeline() {
 
   const header = (
     <View style={styles.listHeader}>
-      {isNewUser ? (
+      {isNewUser || isTemporaryUsername(user.username) ? (
         <View style={styles.notice}>
-          <Text style={styles.noticeTitle}>ようこそ SkyShare へ！</Text>
+          <Text style={styles.noticeTitle}>{isNewUser ? 'ようこそ SkyShare へ！' : 'プロフィールを設定しましょう'}</Text>
           <Text style={styles.noticeText}>
-            ユーザー名（@{user.username}）は仮のものです。プロフィール編集は今後追加します。
+            ユーザー名（@{user.username}）は仮のものです。好きな名前に変えておきましょう。
           </Text>
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => router.push('/settings/profile')}
+            style={({ pressed }) => [styles.noticeButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.noticeButtonText}>プロフィールを設定する</Text>
+          </Pressable>
         </View>
       ) : null}
       {timeline.error ? (
@@ -244,6 +252,19 @@ const styles = StyleSheet.create({
   noticeText: {
     fontSize: 13,
     color: colors.subText,
+  },
+  noticeButton: {
+    alignSelf: 'flex-start',
+    marginTop: 6,
+    backgroundColor: colors.sky,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  noticeButtonText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
   errorBox: {
     backgroundColor: colors.errorBackground,

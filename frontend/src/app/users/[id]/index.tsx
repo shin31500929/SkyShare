@@ -82,7 +82,13 @@ function Profile({ userId }: { userId: string }) {
           <View style={styles.topRow}>
             <Avatar name={profile.display_name || profile.username} size={64} />
             <View style={styles.action}>
-              {profile.is_me ? null : (
+              {profile.is_me ? (
+                <Link href="/settings/profile" asChild>
+                  <Pressable accessibilityRole="link" style={styles.editButton}>
+                    <Text style={styles.editButtonText}>プロフィールを編集</Text>
+                  </Pressable>
+                </Link>
+              ) : (
                 <FollowButton isFollowing={profile.is_following} busy={followBusy} onPress={toggleFollow} />
               )}
             </View>
@@ -189,6 +195,19 @@ const styles = StyleSheet.create({
   },
   action: {
     alignItems: 'flex-end',
+  },
+  editButton: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    backgroundColor: colors.surface,
+  },
+  editButtonText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
   },
   names: {
     gap: 2,

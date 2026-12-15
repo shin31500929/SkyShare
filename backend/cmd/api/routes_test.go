@@ -22,6 +22,10 @@ type stubUserService struct{}
 
 func (stubUserService) CreateUser(context.Context, *model.User) error { return nil }
 
+func (stubUserService) UpdateProfile(_ context.Context, id string, _ service.UpdateProfileInput) (*model.User, error) {
+	return &model.User{ID: id, Username: "user_stub", DisplayName: "Stub"}, nil
+}
+
 func (stubUserService) GetUser(_ context.Context, id string) (*model.User, error) {
 	return &model.User{ID: id, Username: "user_stub", DisplayName: "Stub"}, nil
 }
@@ -111,6 +115,8 @@ func TestRegisterRoutes(t *testing.T) {
 		{"me requires authentication", http.MethodGet, "/auth/me", "", http.StatusUnauthorized},
 		{"me rejects invalid token", http.MethodGet, "/auth/me", "invalid", http.StatusUnauthorized},
 		{"me with valid token", http.MethodGet, "/auth/me", token, http.StatusOK},
+		{"update me requires authentication", http.MethodPatch, "/auth/me", "", http.StatusUnauthorized},
+		{"update me with valid token", http.MethodPatch, "/auth/me", token, http.StatusOK},
 		{"public user creation is not exposed", http.MethodPost, "/users", "", http.StatusNotFound},
 		{"user lookup stays public", http.MethodGet, "/users/" + userID, "", http.StatusOK},
 		{"oauth login is routed", http.MethodPost, "/auth/oauth/unknown", "", http.StatusNotFound},
@@ -136,7 +142,7 @@ func TestRegisterRoutes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var req *http.Request
-			if tt.method == http.MethodPost {
+			if tt.method == http.MethodPost || tt.method == http.MethodPatch {
 				req = httptest.NewRequest(tt.method, tt.path, strings.NewReader("{}"))
 				req.Header.Set("Content-Type", "application/json")
 			} else {
