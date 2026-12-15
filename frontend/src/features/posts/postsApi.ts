@@ -9,10 +9,20 @@ export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_CAPTION_LENGTH = 500;
 
-export function listPosts(req: AuthorizedRequest, cursor?: string | null): Promise<PostList> {
+/**
+ * どの投稿を一覧にするか
+ * - all：全員の新着
+ * - following：自分とフォロー中のユーザーの新着
+ * - user：特定ユーザーの投稿
+ */
+export type PostSource = { kind: 'all' } | { kind: 'following' } | { kind: 'user'; userId: string };
+
+export function listPosts(req: AuthorizedRequest, source: PostSource, cursor?: string | null): Promise<PostList> {
   const params = new URLSearchParams({ limit: '20' });
   if (cursor) params.set('cursor', cursor);
-  return req<PostList>(`/posts?${params.toString()}`);
+  if (source.kind === 'following') params.set('feed', 'following');
+  const path = source.kind === 'user' ? `/users/${encodeURIComponent(source.userId)}/posts` : '/posts';
+  return req<PostList>(`${path}?${params.toString()}`);
 }
 
 export function deletePost(req: AuthorizedRequest, id: string): Promise<void> {

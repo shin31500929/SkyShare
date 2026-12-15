@@ -40,7 +40,28 @@ func (stubPostService) GetPost(context.Context, string) (*service.PostView, erro
 func (stubPostService) ListPosts(context.Context, string, string, int) (*service.PostPage, error) {
 	return &service.PostPage{}, nil
 }
+func (stubPostService) ListFeed(context.Context, string, string, int) (*service.PostPage, error) {
+	return &service.PostPage{}, nil
+}
 func (stubPostService) DeletePost(context.Context, string, string) error { return nil }
+
+type stubFollowService struct{}
+
+func (stubFollowService) Follow(_ context.Context, _, id string) (*model.UserProfile, error) {
+	return &model.UserProfile{User: model.User{ID: id}}, nil
+}
+func (stubFollowService) Unfollow(_ context.Context, _, id string) (*model.UserProfile, error) {
+	return &model.UserProfile{User: model.User{ID: id}}, nil
+}
+func (stubFollowService) GetProfile(_ context.Context, _, id string) (*model.UserProfile, error) {
+	return &model.UserProfile{User: model.User{ID: id}}, nil
+}
+func (stubFollowService) ListFollowers(context.Context, string, string, string, int) (*service.FollowPage, error) {
+	return &service.FollowPage{}, nil
+}
+func (stubFollowService) ListFollowing(context.Context, string, string, string, int) (*service.FollowPage, error) {
+	return &service.FollowPage{}, nil
+}
 
 type stubAuthService struct{}
 
@@ -69,10 +90,12 @@ func TestRegisterRoutes(t *testing.T) {
 		auth:         handler.NewAuthHandler(stubAuthService{}),
 		oauth:        handler.NewOAuthHandler(stubOAuthService{}),
 		post:         handler.NewPostHandler(stubPostService{}),
+		follow:       handler.NewFollowHandler(stubFollowService{}),
 		authRequired: middleware.AuthRequired(jwtManager),
 	})
 
 	userID := "11111111-1111-1111-1111-111111111111"
+	otherID := "22222222-2222-2222-2222-222222222222"
 	token, err := jwtManager.GenerateAccessToken(userID)
 	if err != nil {
 		t.Fatal(err)
@@ -98,6 +121,15 @@ func TestRegisterRoutes(t *testing.T) {
 		{"user posts require authentication", http.MethodGet, "/users/" + userID + "/posts", "", http.StatusUnauthorized},
 		{"user posts with valid token", http.MethodGet, "/users/" + userID + "/posts", token, http.StatusOK},
 		{"delete post with valid token", http.MethodDelete, "/posts/" + userID, token, http.StatusNoContent},
+		{"following feed with valid token", http.MethodGet, "/posts?feed=following", token, http.StatusOK},
+		{"unknown feed is rejected", http.MethodGet, "/posts?feed=nearby", token, http.StatusBadRequest},
+		{"profile requires authentication", http.MethodGet, "/users/" + otherID + "/profile", "", http.StatusUnauthorized},
+		{"profile with valid token", http.MethodGet, "/users/" + otherID + "/profile", token, http.StatusOK},
+		{"follow requires authentication", http.MethodPut, "/users/" + otherID + "/follow", "", http.StatusUnauthorized},
+		{"follow with valid token", http.MethodPut, "/users/" + otherID + "/follow", token, http.StatusOK},
+		{"unfollow with valid token", http.MethodDelete, "/users/" + otherID + "/follow", token, http.StatusOK},
+		{"followers with valid token", http.MethodGet, "/users/" + otherID + "/followers", token, http.StatusOK},
+		{"following with valid token", http.MethodGet, "/users/" + otherID + "/following", token, http.StatusOK},
 		{"local uploads are off unless STORAGE_DRIVER=local", http.MethodGet, "/uploads/local/x.jpg", "", http.StatusNotFound},
 	}
 
@@ -137,6 +169,7 @@ func TestRegisterRoutes_BodyLimit(t *testing.T) {
 		auth:         handler.NewAuthHandler(stubAuthService{}),
 		oauth:        handler.NewOAuthHandler(stubOAuthService{}),
 		post:         handler.NewPostHandler(stubPostService{}),
+		follow:       handler.NewFollowHandler(stubFollowService{}),
 		authRequired: middleware.AuthRequired(jwtManager),
 	})
 

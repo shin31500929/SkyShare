@@ -1,11 +1,12 @@
-// ログイン後のトップ画面：みんなの空（新着投稿のタイムライン）
+// ログイン後のトップ画面：みんなの空 / フォロー中の空（新着投稿のタイムライン）
 import { Redirect, router, useFocusEffect } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '../features/auth/AuthProvider';
 import { PostCard } from '../features/posts/components/PostCard';
+import type { PostSource } from '../features/posts/postsApi';
 import { useTimeline } from '../features/posts/useTimeline';
 import { CenteredMessage } from '../shared/components/CenteredMessage';
 import { colors } from '../shared/theme/colors';
@@ -22,9 +23,18 @@ export default function HomeScreen() {
   return <Timeline />;
 }
 
+type Feed = 'all' | 'following';
+
+const FEED_TABS: { feed: Feed; label: string }[] = [
+  { feed: 'all', label: 'みんな' },
+  { feed: 'following', label: 'フォロー中' },
+];
+
 function Timeline() {
   const { state, signOut } = useAuth();
-  const timeline = useTimeline();
+  const [feed, setFeed] = useState<Feed>('all');
+  const source = useMemo<PostSource>(() => ({ kind: feed }), [feed]);
+  const timeline = useTimeline(source);
   const { refresh } = timeline;
 
   // 画面に戻ってくるたびに（投稿した後など）最新を読み込む
@@ -58,7 +68,11 @@ function Timeline() {
   const empty = timeline.loaded ? (
     <View style={styles.empty}>
       <Text style={styles.emptyEmoji}>🌤️</Text>
-      <Text style={styles.emptyText}>まだ投稿がありません。{'\n'}今日の空を最初にシェアしてみましょう。</Text>
+      <Text style={styles.emptyText}>
+        {feed === 'following'
+          ? 'フォロー中の人の投稿がここに並びます。\n「みんな」から気になる人をフォローしてみましょう。'
+          : 'まだ投稿がありません。\n今日の空を最初にシェアしてみましょう。'}
+      </Text>
     </View>
   ) : (
     <ActivityIndicator color={colors.sky} style={styles.loading} />
@@ -73,6 +87,13 @@ function Timeline() {
             <Text style={styles.logoutText}>ログアウト</Text>
           </Pressable>
           <Pressable
+            accessibilityRole="link"
+            onPress={() => router.push(`/users/${user.id}`)}
+            style={styles.textButton}
+          >
+            <Text style={styles.myPageText}>マイページ</Text>
+          </Pressable>
+          <Pressable
             accessibilityRole="button"
             onPress={() => router.push('/post/new')}
             style={({ pressed }) => [styles.postButton, pressed && styles.pressed]}
@@ -80,6 +101,23 @@ function Timeline() {
             <Text style={styles.postButtonText}>＋ 投稿</Text>
           </Pressable>
         </View>
+      </View>
+
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {FEED_TABS.map((tab) => {
+          const selected = tab.feed === feed;
+          return (
+            <Pressable
+              key={tab.feed}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              onPress={() => setFeed(tab.feed)}
+              style={[styles.tab, selected && styles.tabSelected]}
+            >
+              <Text style={[styles.tabText, selected && styles.tabTextSelected]}>{tab.label}</Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       <FlatList
@@ -133,6 +171,35 @@ const styles = StyleSheet.create({
   logoutText: {
     fontSize: 14,
     color: colors.subText,
+  },
+  myPageText: {
+    fontSize: 14,
+    color: colors.skyDeep,
+    fontWeight: '600',
+  },
+  tabs: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 3,
+    borderBottomColor: 'transparent',
+  },
+  tabSelected: {
+    borderBottomColor: colors.sky,
+  },
+  tabText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.subText,
+  },
+  tabTextSelected: {
+    color: colors.skyDeep,
   },
   postButton: {
     height: 36,
