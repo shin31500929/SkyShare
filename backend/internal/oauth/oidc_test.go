@@ -127,7 +127,7 @@ func TestOIDCProviderCachesJWKS(t *testing.T) {
 func TestOIDCProviderEmailVerifiedString(t *testing.T) {
 	f := newOIDCFixture(t)
 
-	// Appleはemail_verifiedを文字列で返すことがある
+	// email_verifiedが文字列で返る場合も扱える
 	claims := validClaims()
 	claims["email_verified"] = "true"
 	identity, err := f.provider.Authenticate(context.Background(), Credential{IDToken: f.sign(t, claims, testKID)})
@@ -240,7 +240,7 @@ func TestOIDCProviderJWKSUnavailable(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider, err := NewOIDCProvider(ProviderApple, appleIssuers, []string{"com.example.skyshare"}, NewJWKSCache(server.URL, server.Client()))
+	provider, err := NewOIDCProvider(ProviderGoogle, googleIssuers, []string{"web-client-id"}, NewJWKSCache(server.URL, server.Client()))
 	if err != nil {
 		t.Fatal(err)
 	}

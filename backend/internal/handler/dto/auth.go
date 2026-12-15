@@ -2,7 +2,7 @@ package dto
 
 // OAuthLoginRequest は POST /auth/oauth/:provider のリクエスト
 type OAuthLoginRequest struct {
-	// Google / Apple
+	// Google
 	IDToken string `json:"id_token"`
 	Nonce   string `json:"nonce"`
 
@@ -11,7 +11,7 @@ type OAuthLoginRequest struct {
 	CodeVerifier string `json:"code_verifier"`
 	RedirectURI  string `json:"redirect_uri"`
 
-	// 初回登録時の表示名（Appleは初回のみ名前をクライアントに返すため）
+	// 初回登録時の表示名（プロバイダーが名前を返さない場合に使う）
 	DisplayName string `json:"display_name"`
 }
 

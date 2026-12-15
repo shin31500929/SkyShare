@@ -1,4 +1,4 @@
-// Package oauth は外部IDプロバイダー（Google / Apple / X）の資格情報を検証し、
+// Package oauth は外部IDプロバイダー（Google / X）の資格情報を検証し、
 // プロバイダー上のユーザーを特定する。
 package oauth
 
@@ -9,7 +9,6 @@ import (
 
 const (
 	ProviderGoogle = "google"
-	ProviderApple  = "apple"
 	ProviderX      = "x"
 )
 
@@ -30,7 +29,7 @@ type Identity struct {
 }
 
 // Credential はクライアントから受け取るログイン情報
-// Google / Apple は IDToken を、X は Code / CodeVerifier / RedirectURI を使う
+// Google は IDToken を、X は Code / CodeVerifier / RedirectURI を使う
 type Credential struct {
 	IDToken string
 	// Nonce はクライアントがSDKに渡した値のSHA-256（16進数）の元になる生の値。

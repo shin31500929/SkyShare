@@ -100,7 +100,7 @@ func run() error {
 	}
 	authHandler := handler.NewAuthHandler(authService)
 
-	// OAuth providers (Google / Apple / X)
+	// OAuth providers (Google / X)
 	oauthProviders, err := oauthProvidersFromEnv()
 	if err != nil {
 		return fmt.Errorf("OAuth provider initialization failed: %w", err)
@@ -246,14 +246,6 @@ func oauthProvidersFromEnv() ([]oauth.Provider, error) {
 
 	if ids := listFromEnv("GOOGLE_CLIENT_IDS"); len(ids) > 0 {
 		p, err := oauth.NewGoogleProvider(ids, nil)
-		if err != nil {
-			return nil, err
-		}
-		providers = append(providers, p)
-	}
-
-	if ids := listFromEnv("APPLE_CLIENT_IDS"); len(ids) > 0 {
-		p, err := oauth.NewAppleProvider(ids, nil)
 		if err != nil {
 			return nil, err
 		}
