@@ -240,3 +240,99 @@ func TestFollowFlow_PostgreSQLIntegration(t *testing.T) {
 		}
 	}
 }
+
+// ユーザー検索：ユーザー名・表示名の部分一致、並び順、LIKEの特殊文字、フォロー状態
+func TestSearchUsers_PostgreSQLIntegration(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	pool, userService := setupUserIntegrationTest(t)
+	ctx := context.Background()
+
+	// 他のテストのデータと混ざらないよう、毎回ちがう文字列を含める
+	tag := strings.ReplaceAll(uuid.NewString(), "-", "")[:8]
+	createUser := func(username, displayName string) *model.User {
+		u := &model.User{Username: username, DisplayName: displayName}
+		if err := userService.CreateUser(ctx, u); err != nil {
+			t.Fatalf("failed to create %s: %v", username, err)
+		}
+		t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DELETE FROM users WHERE id = $1", u.ID) })
+		return u
+	}
+	viewer := createUser("sv_"+tag, "検索する人")
+	exact := createUser("Sky"+tag, "そら")              // ユーザー名が完全一致
+	prefix := createUser("sky"+tag+"_fan", "夕焼け")     // ユーザー名が前方一致
+	byName := createUser("zz_"+tag, "sky"+tag+" の写真") // 表示名が前方一致
+	contains := createUser("a_sky"+tag, "あさやけ")       // ユーザー名の途中に含む
+	other := createUser("ot_"+tag, "関係ない人")           // 含まない
+	underscore := createUser("x"+tag+"_y", "アンダースコア") // "_" を検索したとき用
+
+	if _, err := pool.Exec(ctx, `INSERT INTO follows (follower_id, following_id) VALUES ($1, $2), ($2, $1)`, viewer.ID, prefix.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	jwtManager, err := auth.NewJWTManager("01234567890123456789012345678901", "skyshare-test", "skyshare-api", 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _ := jwtManager.GenerateAccessToken(viewer.ID)
+
+	router := gin.New()
+	router.GET("/search/users", middleware.AuthRequired(jwtManager),
+		NewFollowHandler(service.NewFollowService(repository.NewFollowRepository(pool))).SearchUsers)
+
+	search := func(q string) (int, []dto.UserSearchResultResponse) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/search/users?q="+url.QueryEscape(q), nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var res dto.UserSearchResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &res)
+		return rec.Code, res.Users
+	}
+	ids := func(users []dto.UserSearchResultResponse) []string {
+		out := make([]string, 0, len(users))
+		for _, u := range users {
+			out = append(out, u.ID)
+		}
+		return out
+	}
+
+	code, users := search("@SKY" + tag)
+	if code != http.StatusOK {
+		t.Fatalf("search: %d", code)
+	}
+	want := []string{exact.ID, prefix.ID, byName.ID, contains.ID}
+	if got := ids(users); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+	if !users[1].IsFollowing || !users[1].IsFollowedBy || users[0].IsFollowing {
+		t.Fatalf("follow flags are wrong: %+v", users[:2])
+	}
+
+	// 表示名（日本語）でも探せる
+	if _, users = search("ゆうやけ"); len(users) != 0 {
+		t.Fatalf("hiragana should not match katakana/kanji: %v", ids(users))
+	}
+	if _, users = search("夕焼"); len(users) != 1 || users[0].ID != prefix.ID {
+		t.Fatalf("display name search: %v", ids(users))
+	}
+
+	// "_" や "%" はワイルドカードにならない
+	if _, users = search(tag + "_"); len(users) != 2 { // "...tag_fan" と "x...tag_y"
+		t.Fatalf("underscore should be literal: %v", ids(users))
+	}
+	if _, users = search(tag + "%"); len(users) != 0 {
+		t.Fatalf("percent should be literal: %v", ids(users))
+	}
+
+	// 自分も結果に出る（is_me）
+	if _, users = search("sv_" + tag); len(users) != 1 || !users[0].IsMe {
+		t.Fatalf("self search: %+v", users)
+	}
+
+	if code, _ = search("  "); code != http.StatusBadRequest {
+		t.Fatalf("empty query should be 400, got %d", code)
+	}
+	_ = other
+	_ = underscore
+}

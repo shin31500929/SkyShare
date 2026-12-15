@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -182,6 +183,76 @@ func (r *FollowRepository) list(ctx context.Context, filter FollowListFilter, ow
 		return nil, fmt.Errorf("failed to list follows: %w", err)
 	}
 	return items, nil
+}
+
+// SearchUsers はユーザー名・表示名に query を含むユーザーを返す（大文字小文字を区別しない）。
+// 並び順：ユーザー名が完全一致 → ユーザー名が前方一致 → 表示名が前方一致 → それ以外、同じならフォロワーが多い順
+func (r *FollowRepository) SearchUsers(ctx context.Context, query, viewerID string, limit int) ([]*model.UserSearchItem, error) {
+	sql := `
+		WITH q AS (
+			SELECT
+				lower($1::text) AS exact,
+				lower($2::text) || '%' AS prefix,
+				'%' || lower($2::text) || '%' AS contains
+		)
+		SELECT
+			u.id::text,
+			u.username,
+			u.display_name,
+			COALESCE(u.bio, ''),
+			COALESCE(u.avatar_key, ''),
+			u.created_at,
+			u.updated_at,
+			EXISTS (SELECT 1 FROM follows WHERE follower_id = $3::uuid AND following_id = u.id),
+			EXISTS (SELECT 1 FROM follows WHERE follower_id = u.id AND following_id = $3::uuid)
+		FROM users u, q
+		WHERE lower(u.username) LIKE q.contains
+		   OR lower(u.display_name) LIKE q.contains
+		ORDER BY
+			CASE
+				WHEN lower(u.username) = q.exact THEN 0
+				WHEN lower(u.username) LIKE q.prefix THEN 1
+				WHEN lower(u.display_name) LIKE q.prefix THEN 2
+				ELSE 3
+			END,
+			(SELECT COUNT(*) FROM follows WHERE following_id = u.id) DESC,
+			lower(u.username)
+		LIMIT $4
+	`
+
+	rows, err := r.db.Query(ctx, sql, query, escapeLike(query), nullableUUID(viewerID), limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to search users: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]*model.UserSearchItem, 0, limit)
+	for rows.Next() {
+		item := &model.UserSearchItem{}
+		if err := rows.Scan(
+			&item.User.ID,
+			&item.User.Username,
+			&item.User.DisplayName,
+			&item.User.Bio,
+			&item.User.AvatarKey,
+			&item.User.CreatedAt,
+			&item.User.UpdatedAt,
+			&item.IsFollowing,
+			&item.IsFollowedBy,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan user: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to search users: %w", err)
+	}
+	return items, nil
+}
+
+// escapeLike は LIKE の特殊文字（% _ \）をそのままの文字として扱えるようにする
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 // UserExists はユーザーが存在するか確認する

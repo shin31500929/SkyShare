@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -17,6 +18,10 @@ import (
 const (
 	DefaultFollowsLimit = 30
 	MaxFollowsLimit     = 100
+
+	DefaultSearchLimit = 20
+	MaxSearchLimit     = 50
+	maxSearchQueryLen  = 50
 )
 
 type FollowRepository interface {
@@ -26,6 +31,7 @@ type FollowRepository interface {
 	ListFollowers(ctx context.Context, filter repository.FollowListFilter) ([]*model.FollowListItem, error)
 	ListFollowing(ctx context.Context, filter repository.FollowListFilter) ([]*model.FollowListItem, error)
 	UserExists(ctx context.Context, userID string) (bool, error)
+	SearchUsers(ctx context.Context, query, viewerID string, limit int) ([]*model.UserSearchItem, error)
 }
 
 // FollowPage はフォロー・フォロワー一覧の1ページ分
@@ -182,4 +188,32 @@ func decodeFollowCursor(s string) (*repository.FollowCursor, error) {
 		return nil, err
 	}
 	return &repository.FollowCursor{FollowedAt: t, UserID: id}, nil
+}
+
+// SearchUsers はユーザー名・表示名でユーザーを探す。先頭の @ は無視する
+func (s *FollowService) SearchUsers(ctx context.Context, viewerID, query string, limit int) ([]*model.UserSearchItem, error) {
+	if viewerID != "" {
+		if _, err := uuid.Parse(viewerID); err != nil {
+			return nil, fmt.Errorf("%w: invalid viewer ID", ErrInvalidInput)
+		}
+	}
+	query = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(query), "@"))
+	if query == "" {
+		return nil, fmt.Errorf("%w: q is required", ErrInvalidInput)
+	}
+	if utf8.RuneCountInString(query) > maxSearchQueryLen {
+		return nil, fmt.Errorf("%w: q must be %d characters or less", ErrInvalidInput, maxSearchQueryLen)
+	}
+	if limit <= 0 {
+		limit = DefaultSearchLimit
+	}
+	if limit > MaxSearchLimit {
+		limit = MaxSearchLimit
+	}
+
+	items, err := s.repo.SearchUsers(ctx, query, viewerID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("could not search users: %w", err)
+	}
+	return items, nil
 }

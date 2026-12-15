@@ -3,17 +3,19 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from '../../../shared/components/Avatar';
 import { colors } from '../../../shared/theme/colors';
-import type { FollowUser } from '../types';
+import type { UserSummary } from '../types';
 import { FollowButton } from './FollowButton';
 
-interface Props {
-  user: FollowUser;
+interface Props<T extends UserSummary> {
+  user: T;
   busy: boolean;
-  onToggleFollow: (user: FollowUser) => void;
+  onToggleFollow: (user: T) => void;
+  /** 名前の横に出す小さな注記（例：フォローされています） */
+  note?: string;
 }
 
-/** フォロー・フォロワー一覧の1行（タップでプロフィールへ） */
-export function UserRow({ user, busy, onToggleFollow }: Props) {
+/** ユーザー一覧の1行（タップでプロフィールへ） */
+export function UserRow<T extends UserSummary>({ user, busy, onToggleFollow, note }: Props<T>) {
   const name = user.display_name || user.username;
 
   return (
@@ -31,6 +33,7 @@ export function UserRow({ user, busy, onToggleFollow }: Props) {
           </Text>
           <Text style={styles.username} numberOfLines={1}>
             @{user.username}
+            {note ? `・${note}` : ''}
           </Text>
           {user.bio ? (
             <Text style={styles.bio} numberOfLines={2}>

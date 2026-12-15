@@ -78,9 +78,18 @@ function Timeline() {
       <Text style={styles.emptyEmoji}>🌤️</Text>
       <Text style={styles.emptyText}>
         {feed === 'following'
-          ? 'フォロー中の人の投稿がここに並びます。\n「みんな」から気になる人をフォローしてみましょう。'
+          ? 'フォロー中の人の投稿がここに並びます。\n「みんな」や検索から気になる人をフォローしてみましょう。'
           : 'まだ投稿がありません。\n今日の空を最初にシェアしてみましょう。'}
       </Text>
+      {feed === 'following' ? (
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => router.push('/search')}
+          style={({ pressed }) => [styles.noticeButton, styles.emptyButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.noticeButtonText}>🔍 ユーザーを探す</Text>
+        </Pressable>
+      ) : null}
     </View>
   ) : (
     <ActivityIndicator color={colors.sky} style={styles.loading} />
@@ -91,6 +100,14 @@ function Timeline() {
       <View style={styles.topBar}>
         <Text style={styles.logo}>SkyShare</Text>
         <View style={styles.topBarActions}>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="ユーザーを探す"
+            onPress={() => router.push('/search')}
+            style={styles.textButton}
+          >
+            <Text style={styles.searchIcon}>🔍</Text>
+          </Pressable>
           <Pressable accessibilityRole="button" onPress={signOut} style={styles.textButton}>
             <Text style={styles.logoutText}>ログアウト</Text>
           </Pressable>
@@ -260,6 +277,13 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 14,
     paddingVertical: 8,
+  },
+  emptyButton: {
+    alignSelf: 'center',
+    marginTop: 12,
+  },
+  searchIcon: {
+    fontSize: 16,
   },
   noticeButtonText: {
     color: '#FFFFFF',
