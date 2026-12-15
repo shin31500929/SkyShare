@@ -20,12 +20,12 @@ const (
 type fakeFollowRepo struct {
 	searchQuery string
 	searchLimit int
-	followed   [][2]string
-	unfollowed [][2]string
-	listFilter repository.FollowListFilter
-	items      []*model.FollowListItem
-	exists     bool
-	profileErr error
+	followed    [][2]string
+	unfollowed  [][2]string
+	listFilter  repository.FollowListFilter
+	items       []*model.FollowListItem
+	exists      bool
+	profileErr  error
 }
 
 func (f *fakeFollowRepo) Follow(_ context.Context, a, b string) (bool, error) {
