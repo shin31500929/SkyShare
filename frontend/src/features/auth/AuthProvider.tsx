@@ -20,6 +20,8 @@ interface AuthContextValue {
   signIn: (credential: OAuthCredential) => Promise<void>;
   signOut: () => Promise<void>;
   authorizedRequest: AuthorizedRequest;
+  /** プロフィールを編集した後など、ログイン中のユーザー情報を差し替える */
+  updateUser: (user: User) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -139,9 +141,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return send(newToken);
   }, []);
 
+  const updateUser = useCallback((user: User) => {
+    // プロフィールを設定したら「仮のユーザー名です」の案内は出さない
+    setState((prev) => (prev.status === 'signedIn' ? { ...prev, user, isNewUser: false } : prev));
+  }, []);
+
   const value = useMemo(
-    () => ({ state, signIn, signOut, authorizedRequest }),
-    [state, signIn, signOut, authorizedRequest],
+    () => ({ state, signIn, signOut, authorizedRequest, updateUser }),
+    [state, signIn, signOut, authorizedRequest, updateUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

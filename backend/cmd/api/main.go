@@ -266,6 +266,7 @@ func registerRoutes(router *gin.Engine, h routeHandlers) {
 	// Authenticated routes
 	authenticated := api.Group("/", h.authRequired)
 	authenticated.GET("/auth/me", h.user.Me)
+	authenticated.PATCH("/auth/me", h.user.UpdateMe)
 
 	// Posts
 	authenticated.POST("/uploads/presigned-url", h.post.CreateUploadURL)

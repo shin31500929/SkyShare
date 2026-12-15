@@ -30,6 +30,7 @@ Users sign in with Google or X. The first login creates the user
 | POST | `/auth/refresh` | – | `{"refresh_token": "..."}` → new token pair |
 | POST | `/auth/logout` | – | `{"refresh_token": "..."}` |
 | GET | `/auth/me` | Bearer | The signed-in user |
+| PATCH | `/auth/me` | Bearer | Edit your profile: `{"username": "...", "display_name": "...", "bio": "..."}` (send only the fields to change) → updated user. Invalid value → 400, username taken (case-insensitive) → 409 |
 
 Login responses look like:
 

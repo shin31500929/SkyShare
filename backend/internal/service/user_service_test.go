@@ -21,6 +21,23 @@ type fakeUserRepository struct {
 	createErr    error
 	findErr      error
 	foundID      string
+
+	updateCalled bool
+	updateArgs   [3]string // username, displayName, bio
+	updateErr    error
+}
+
+// UpdateProfileのモック
+func (f *fakeUserRepository) UpdateProfile(
+	ctx context.Context,
+	id, username, displayName, bio string,
+) (*model.User, error) {
+	f.updateCalled = true
+	f.updateArgs = [3]string{username, displayName, bio}
+	if f.updateErr != nil {
+		return nil, f.updateErr
+	}
+	return &model.User{ID: id, Username: username, DisplayName: displayName, Bio: bio}, nil
 }
 
 // Createのモック
@@ -278,5 +295,116 @@ func TestGetUser(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+func strPtr(s string) *string { return &s }
+
+// UpdateProfileのテスト
+func TestUpdateProfile(t *testing.T) {
+	current := &model.User{
+		ID:          "test-id",
+		Username:    "user_abcdef123456",
+		DisplayName: "仮の名前",
+		Bio:         "元の自己紹介",
+	}
+
+	tests := []struct {
+		name       string
+		input      UpdateProfileInput
+		updateErr  error
+		wantErr    error
+		wantArgs   [3]string
+		wantUpdate bool
+	}{
+		{
+			name:       "ユーザー名だけ変更（他は今の値のまま）",
+			input:      UpdateProfileInput{Username: strPtr("  sky_lover ")},
+			wantArgs:   [3]string{"sky_lover", "仮の名前", "元の自己紹介"},
+			wantUpdate: true,
+		},
+		{
+			name: "全項目を変更",
+			input: UpdateProfileInput{
+				Username:    strPtr("sky_lover"),
+				DisplayName: strPtr(" 空好き "),
+				Bio:         strPtr(""),
+			},
+			wantArgs:   [3]string{"sky_lover", "空好き", ""},
+			wantUpdate: true,
+		},
+		{
+			name:    "何も指定しない",
+			input:   UpdateProfileInput{},
+			wantErr: ErrInvalidInput,
+		},
+		{
+			name:    "ユーザー名の形式が不正",
+			input:   UpdateProfileInput{Username: strPtr("空")},
+			wantErr: ErrInvalidInput,
+		},
+		{
+			name:    "表示名が空",
+			input:   UpdateProfileInput{DisplayName: strPtr("   ")},
+			wantErr: ErrInvalidInput,
+		},
+		{
+			name:    "表示名が長すぎる",
+			input:   UpdateProfileInput{DisplayName: strPtr(strings.Repeat("あ", 51))},
+			wantErr: ErrInvalidInput,
+		},
+		{
+			name:    "自己紹介が長すぎる",
+			input:   UpdateProfileInput{Bio: strPtr(strings.Repeat("あ", 501))},
+			wantErr: ErrInvalidInput,
+		},
+		{
+			name:       "ユーザー名が使用済み",
+			input:      UpdateProfileInput{Username: strPtr("taken_name")},
+			updateErr:  ErrUsernameAlreadyExists,
+			wantErr:    ErrUsernameAlreadyExists,
+			wantArgs:   [3]string{"taken_name", "仮の名前", "元の自己紹介"},
+			wantUpdate: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeUserRepository{findUser: current, updateErr: tt.updateErr}
+			svc := NewUserService(repo)
+
+			user, err := svc.UpdateProfile(context.Background(), "test-id", tt.input)
+
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("expected error %v, got %v", tt.wantErr, err)
+				}
+			} else if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if repo.updateCalled != tt.wantUpdate {
+				t.Fatalf("UpdateProfile called = %v, want %v", repo.updateCalled, tt.wantUpdate)
+			}
+			if tt.wantUpdate && repo.updateArgs != tt.wantArgs {
+				t.Errorf("update args = %q, want %q", repo.updateArgs, tt.wantArgs)
+			}
+			if tt.wantErr == nil && user.Username != tt.wantArgs[0] {
+				t.Errorf("returned username = %q, want %q", user.Username, tt.wantArgs[0])
+			}
+		})
+	}
+}
+
+func TestUpdateProfileUserNotFound(t *testing.T) {
+	repo := &fakeUserRepository{findErr: ErrUserNotFound}
+	svc := NewUserService(repo)
+
+	_, err := svc.UpdateProfile(context.Background(), "missing", UpdateProfileInput{Bio: strPtr("x")})
+	if !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("expected ErrUserNotFound, got %v", err)
+	}
+	if repo.updateCalled {
+		t.Fatal("UpdateProfile should not be called")
 	}
 }

@@ -300,3 +300,94 @@ func TestUserHandler_Me_AuthenticationFailures(t *testing.T) {
 		})
 	}
 }
+
+// PATCH /auth/me をPostgreSQLまで通して確認する（変更・ユーザー名の重複）
+func TestUserHandler_UpdateMe_PostgreSQLIntegration(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	pool, userService := setupUserIntegrationTest(t)
+	ctx := context.Background()
+
+	newUser := func(prefix string) *model.User {
+		u := &model.User{
+			Username:    prefix + strings.ReplaceAll(uuid.NewString(), "-", "")[:12],
+			DisplayName: "仮の名前",
+		}
+		if err := userService.CreateUser(ctx, u); err != nil {
+			t.Fatalf("failed to create test user: %v", err)
+		}
+		t.Cleanup(func() {
+			_, _ = pool.Exec(context.Background(), "DELETE FROM users WHERE id = $1", u.ID)
+		})
+		return u
+	}
+	me := newUser("me_")
+	other := newUser("ot_")
+
+	jwtManager, err := auth.NewJWTManager("01234567890123456789012345678901", "skyshare-test", "skyshare-api", 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := jwtManager.GenerateAccessToken(me.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	router := gin.New()
+	router.PATCH("/auth/me", middleware.AuthRequired(jwtManager), NewUserHandler(userService).UpdateMe)
+
+	patch := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPatch, "/auth/me", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	newName := "Sky_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	rec := patch(`{"username":"` + newName + `","display_name":" 空好き ","bio":"夕焼けが好き"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var res dto.UserResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Username != newName || res.DisplayName != "空好き" || res.Bio != "夕焼けが好き" {
+		t.Fatalf("unexpected response: %+v", res)
+	}
+	if !res.UpdatedAt.After(me.UpdatedAt) && !res.UpdatedAt.Equal(me.UpdatedAt) {
+		t.Errorf("updated_at should not go back: %v -> %v", me.UpdatedAt, res.UpdatedAt)
+	}
+
+	// 送っていない項目は変わらない
+	rec = patch(`{"bio":""}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Username != newName || res.DisplayName != "空好き" || res.Bio != "" {
+		t.Fatalf("unexpected response after partial update: %+v", res)
+	}
+
+	// 他人のユーザー名（大文字小文字違いも含む）は使えない
+	rec = patch(`{"username":"` + strings.ToUpper(other.Username) + `"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 自分のユーザー名の大文字小文字だけを変えるのはOK
+	rec = patch(`{"username":"` + strings.ToLower(newName) + `"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 不正な形式
+	rec = patch(`{"username":"a b"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+}

@@ -18,6 +18,7 @@ import (
 type UserService interface {
 	CreateUser(ctx context.Context, user *model.User) error
 	GetUser(ctx context.Context, id string) (*model.User, error)
+	UpdateProfile(ctx context.Context, id string, input service.UpdateProfileInput) (*model.User, error)
 }
 
 // UserHandler構造体
@@ -171,5 +172,56 @@ func (h *UserHandler) Me(c *gin.Context) {
 	}
 
 	//正常狩猟時のレスポンス
+	c.JSON(http.StatusOK, toUserResponse(user))
+}
+
+// UpdateMe は PATCH /auth/me：ログイン中のユーザー自身のプロフィールを更新する
+func (h *UserHandler) UpdateMe(c *gin.Context) {
+	id, ok := currentUserID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "unauthorized",
+		})
+		return
+	}
+
+	var req dto.UpdateProfileRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	user, err := h.userService.UpdateProfile(c.Request.Context(), id, service.UpdateProfileInput{
+		Username:    req.Username,
+		DisplayName: req.DisplayName,
+		Bio:         req.Bio,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrInvalidInput):
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": err.Error(),
+			})
+
+		case errors.Is(err, service.ErrUsernameAlreadyExists):
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "username already exists",
+			})
+
+		case errors.Is(err, service.ErrUserNotFound):
+			c.JSON(http.StatusNotFound, gin.H{
+				"error": "user not found",
+			})
+
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": "internal server error",
+			})
+		}
+		return
+	}
+
 	c.JSON(http.StatusOK, toUserResponse(user))
 }
