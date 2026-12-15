@@ -2,7 +2,7 @@
 
 import { ApiError } from '../auth/authApi';
 import type { AuthorizedRequest } from '../auth/AuthProvider';
-import type { FollowList, FollowListKind, UserProfile } from './types';
+import type { FollowList, FollowListKind, SearchUser, UserProfile } from './types';
 
 const userPath = (id: string) => `/users/${encodeURIComponent(id)}`;
 
@@ -29,6 +29,13 @@ export function listFollows(
   const params = new URLSearchParams({ limit: '30' });
   if (cursor) params.set('cursor', cursor);
   return req<FollowList>(`${userPath(userId)}/${kind}?${params.toString()}`);
+}
+
+/** ユーザー名・表示名でユーザーを探す（先頭の @ は無視される） */
+export async function searchUsers(req: AuthorizedRequest, query: string, signal?: AbortSignal): Promise<SearchUser[]> {
+  const params = new URLSearchParams({ q: query, limit: '30' });
+  const res = await req<{ users: SearchUser[] }>(`/search/users?${params.toString()}`, { signal });
+  return res.users;
 }
 
 /** フォローまわりのエラーを画面表示用の日本語にする */

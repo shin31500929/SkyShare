@@ -123,5 +123,6 @@ No new migration is needed (the `follows` table is in `000001_init`).
 | DELETE | `/users/:id/follow` | Bearer | Unfollow (idempotent) → updated profile |
 | GET | `/users/:id/followers?limit=30&cursor=...` | Bearer | Followers, newest follow first → `{"users": [...], "next_cursor": "..." \| null}` |
 | GET | `/users/:id/following?limit=30&cursor=...` | Bearer | Users they follow (same shape) |
+| GET | `/search/users?q=...&limit=20` | Bearer | Search users by username or display name (case-insensitive substring; a leading `@` is ignored; `q` ≤ 50 chars; `limit` ≤ 50) → `{"users": [{id, username, display_name, bio, avatar_key, is_me, is_following, is_followed_by}]}`. Order: exact username → username prefix → display name prefix → others, then by follower count |
 
 Each user in the lists has `id`, `username`, `display_name`, `bio`, `avatar_key`, `followed_at`, `is_me`, `is_following` (whether *you* follow them).

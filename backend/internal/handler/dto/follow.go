@@ -33,3 +33,19 @@ type FollowListResponse struct {
 	Users      []FollowUserResponse `json:"users"`
 	NextCursor *string              `json:"next_cursor"`
 }
+
+// UserSearchResultResponse はユーザー検索の1件
+type UserSearchResultResponse struct {
+	ID           string `json:"id"`
+	Username     string `json:"username"`
+	DisplayName  string `json:"display_name"`
+	Bio          string `json:"bio"`
+	AvatarKey    string `json:"avatar_key"`
+	IsMe         bool   `json:"is_me"`
+	IsFollowing  bool   `json:"is_following"`
+	IsFollowedBy bool   `json:"is_followed_by"`
+}
+
+type UserSearchResponse struct {
+	Users []UserSearchResultResponse `json:"users"`
+}

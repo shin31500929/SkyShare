@@ -306,6 +306,7 @@ func registerRoutes(router *gin.Engine, h routeHandlers) {
 	authenticated.DELETE("/users/:id/follow", h.follow.Unfollow)
 	authenticated.GET("/users/:id/followers", h.follow.ListFollowers)
 	authenticated.GET("/users/:id/following", h.follow.ListFollowing)
+	authenticated.GET("/search/users", h.follow.SearchUsers)
 
 	// ローカル保存時の画像アップロード・配信（署名付きURLで認可するのでBearerは不要）
 	if h.localUploads != nil {

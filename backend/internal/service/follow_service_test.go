@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +18,8 @@ const (
 )
 
 type fakeFollowRepo struct {
+	searchQuery string
+	searchLimit int
 	followed   [][2]string
 	unfollowed [][2]string
 	listFilter repository.FollowListFilter
@@ -50,6 +53,10 @@ func (f *fakeFollowRepo) ListFollowing(ctx context.Context, filter repository.Fo
 	return f.ListFollowers(ctx, filter)
 }
 func (f *fakeFollowRepo) UserExists(context.Context, string) (bool, error) { return f.exists, nil }
+func (f *fakeFollowRepo) SearchUsers(_ context.Context, query, _ string, limit int) ([]*model.UserSearchItem, error) {
+	f.searchQuery, f.searchLimit = query, limit
+	return nil, nil
+}
 
 func TestFollowService_Follow(t *testing.T) {
 	repo := &fakeFollowRepo{}
@@ -141,5 +148,42 @@ func TestFollowService_ListPaging(t *testing.T) {
 	}
 	if repo.listFilter.Limit != DefaultFollowsLimit+1 {
 		t.Fatalf("default limit not applied: %d", repo.listFilter.Limit)
+	}
+}
+
+func TestFollowService_SearchUsers(t *testing.T) {
+	viewer := "11111111-1111-1111-1111-111111111111"
+	tests := []struct {
+		name      string
+		query     string
+		limit     int
+		wantQuery string
+		wantLimit int
+		wantErr   bool
+	}{
+		{"trims and drops leading @", "  @Sky_Lover ", 0, "Sky_Lover", DefaultSearchLimit, false},
+		{"japanese display name", "そら", 10, "そら", 10, false},
+		{"limit is capped", "sky", 500, "sky", MaxSearchLimit, false},
+		{"empty", "   ", 0, "", 0, true},
+		{"only @", "@", 0, "", 0, true},
+		{"too long", strings.Repeat("あ", 51), 0, "", 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeFollowRepo{}
+			_, err := NewFollowService(repo).SearchUsers(context.Background(), viewer, tt.query, tt.limit)
+			if tt.wantErr {
+				if !errors.Is(err, ErrInvalidInput) {
+					t.Fatalf("expected invalid input, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if repo.searchQuery != tt.wantQuery || repo.searchLimit != tt.wantLimit {
+				t.Fatalf("got %q/%d, want %q/%d", repo.searchQuery, repo.searchLimit, tt.wantQuery, tt.wantLimit)
+			}
+		})
 	}
 }

@@ -21,6 +21,7 @@ type FollowService interface {
 	GetProfile(ctx context.Context, viewerID, userID string) (*model.UserProfile, error)
 	ListFollowers(ctx context.Context, viewerID, userID, cursor string, limit int) (*service.FollowPage, error)
 	ListFollowing(ctx context.Context, viewerID, userID, cursor string, limit int) (*service.FollowPage, error)
+	SearchUsers(ctx context.Context, viewerID, query string, limit int) ([]*model.UserSearchItem, error)
 }
 
 type FollowHandler struct {
@@ -130,6 +131,42 @@ func (h *FollowHandler) list(
 	}
 	if page.NextCursor != "" {
 		res.NextCursor = &page.NextCursor
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+// GET /search/users?q=...&limit=20
+func (h *FollowHandler) SearchUsers(c *gin.Context) {
+	viewerID, _ := currentUserID(c)
+
+	limit := 0
+	if raw := c.Query("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid limit"})
+			return
+		}
+		limit = n
+	}
+
+	items, err := h.followService.SearchUsers(c.Request.Context(), viewerID, c.Query("q"), limit)
+	if err != nil {
+		writeFollowError(c, err)
+		return
+	}
+
+	res := dto.UserSearchResponse{Users: make([]dto.UserSearchResultResponse, 0, len(items))}
+	for _, item := range items {
+		res.Users = append(res.Users, dto.UserSearchResultResponse{
+			ID:           item.User.ID,
+			Username:     item.User.Username,
+			DisplayName:  item.User.DisplayName,
+			Bio:          item.User.Bio,
+			AvatarKey:    item.User.AvatarKey,
+			IsMe:         sameUser(viewerID, item.User.ID),
+			IsFollowing:  item.IsFollowing,
+			IsFollowedBy: item.IsFollowedBy,
+		})
 	}
 	c.JSON(http.StatusOK, res)
 }

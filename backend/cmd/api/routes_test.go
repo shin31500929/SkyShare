@@ -79,6 +79,10 @@ func (stubFollowService) ListFollowing(context.Context, string, string, string, 
 	return &service.FollowPage{}, nil
 }
 
+func (stubFollowService) SearchUsers(context.Context, string, string, int) ([]*model.UserSearchItem, error) {
+	return nil, nil
+}
+
 type stubAuthService struct{}
 
 func (stubAuthService) Refresh(context.Context, string) (*service.TokenPair, error) {
@@ -155,6 +159,8 @@ func TestRegisterRoutes(t *testing.T) {
 		{"notification settings require authentication", http.MethodGet, "/settings/notifications", "", http.StatusUnauthorized},
 		{"notification settings with valid token", http.MethodGet, "/settings/notifications", token, http.StatusOK},
 		{"update notification settings with valid token", http.MethodPatch, "/settings/notifications", token, http.StatusOK},
+		{"user search requires authentication", http.MethodGet, "/search/users?q=sky", "", http.StatusUnauthorized},
+		{"user search with valid token", http.MethodGet, "/search/users?q=sky", token, http.StatusOK},
 		{"local uploads are off unless STORAGE_DRIVER=local", http.MethodGet, "/uploads/local/x.jpg", "", http.StatusNotFound},
 	}
 
