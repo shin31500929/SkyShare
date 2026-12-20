@@ -71,6 +71,12 @@ Rules: JPEG / PNG / WebP up to 10MB; the upload URL only accepts the declared ty
 For R2 used from the web app, add a CORS rule to the bucket allowing `PUT` (and `GET`) with header `Content-Type`
 from your web origin (e.g. `http://localhost:8081`).
 
+Check the R2 settings in `backend/.env` against the real bucket (uploads, reads and deletes one test object):
+
+```sh
+cd backend && R2_LIVE_TEST=1 go test ./internal/storage -run TestR2Live -count=1 -v
+```
+
 Apply the new migration to existing databases:
 
 ```sh
