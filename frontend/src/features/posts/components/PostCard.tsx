@@ -39,6 +39,16 @@ export function PostCard({ post, onDelete, linkToAuthor = true }: Props) {
 
   return (
     <View style={styles.card}>
+      <View>
+        <Image
+          source={{ uri: post.image_url }}
+          style={styles.image}
+          resizeMode="cover"
+          accessibilityLabel={post.caption ? `空の写真：${post.caption}` : `${name}さんの空の写真`}
+        />
+        <SkyOverlay post={post} />
+      </View>
+
       <Pressable
         accessibilityRole={linkToAuthor ? 'link' : undefined}
         accessibilityLabel={linkToAuthor ? `${name}さんのプロフィール` : undefined}
@@ -46,7 +56,7 @@ export function PostCard({ post, onDelete, linkToAuthor = true }: Props) {
         onPress={() => router.push(`/users/${post.author.id}`)}
         style={({ pressed }) => [styles.header, pressed && styles.pressed]}
       >
-        <Avatar name={name} />
+        <Avatar name={name} size={34} />
         <View style={styles.headerText}>
           <Text style={styles.name} numberOfLines={1}>
             {name}
@@ -57,20 +67,11 @@ export function PostCard({ post, onDelete, linkToAuthor = true }: Props) {
         </View>
       </Pressable>
 
-      <Image
-        source={{ uri: post.image_url }}
-        style={styles.image}
-        resizeMode="cover"
-        accessibilityLabel={post.caption ? `空の写真：${post.caption}` : `${name}さんの空の写真`}
-      />
-
-      <SkyTags post={post} />
-
       {post.caption ? <Text style={styles.caption}>{post.caption}</Text> : null}
 
       {post.is_mine && onDelete ? (
         <View style={styles.actions}>
-          {post.location ? <Text style={styles.meta}>📍 位置情報つき（あなたにだけ表示）</Text> : <View />}
+          {post.location ? <Text style={styles.meta}>位置情報つき（あなたにだけ表示）</Text> : <View />}
           {deleting ? (
             <ActivityIndicator color={colors.error} />
           ) : confirming ? (
@@ -95,8 +96,8 @@ export function PostCard({ post, onDelete, linkToAuthor = true }: Props) {
   );
 }
 
-/** 時間帯・天気・日の出/日の入りのタグ */
-function SkyTags({ post }: { post: Post }) {
+/** 写真の下端に重ねる、撮影時刻・時間帯・天気 */
+function SkyOverlay({ post }: { post: Post }) {
   const slot = post.time_slot ? TIME_SLOT_LABELS[post.time_slot] : null;
   const weather = post.weather ? weatherLabel(post.weather.code) : null;
   // 早朝なら日の出、夕方なら日の入りの時刻を添える
@@ -107,57 +108,32 @@ function SkyTags({ post }: { post: Post }) {
         ? `日の入り ${formatClock(post.sunset_at, post.time_zone)}`
         : null;
 
-  if (!slot && !weather) return null;
   return (
-    <View style={styles.tags}>
-      {slot ? (
-        <Text style={[styles.tag, styles.slotTag]}>
-          {slot.emoji} {slot.label}
-          {sunTime ? `・${sunTime}` : ''}
-        </Text>
-      ) : null}
+    <View style={styles.overlay} pointerEvents="none">
+      <View>
+        <Text style={styles.clock}>{formatClock(post.captured_at, post.time_zone)}</Text>
+        {slot ? <Text style={styles.overlayText}>{sunTime ? `${slot.label}・${sunTime}` : slot.label}</Text> : null}
+      </View>
       {weather && post.weather ? (
-        <Text style={styles.tag}>
-          {weather.emoji} {weather.label} {post.weather.temperature_c.toFixed(1)}℃
-        </Text>
+        <View style={styles.weather}>
+          <Text style={styles.temperature}>{post.weather.temperature_c.toFixed(1)}℃</Text>
+          <Text style={styles.overlayText}>{weather.label}</Text>
+        </View>
       ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  tags: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingTop: 10,
-  },
-  tag: {
-    fontSize: 12,
-    color: colors.text,
-    backgroundColor: colors.background,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    overflow: 'hidden',
-  },
-  slotTag: {
-    fontWeight: '700',
-  },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-    overflow: 'hidden',
-    paddingBottom: 12,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    padding: 12,
+    paddingHorizontal: 20,
+    paddingTop: 14,
   },
   pressed: {
     opacity: 0.7,
@@ -167,7 +143,7 @@ const styles = StyleSheet.create({
   },
   name: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.text,
   },
   meta: {
@@ -177,28 +153,29 @@ const styles = StyleSheet.create({
   image: {
     width: '100%',
     aspectRatio: 4 / 5,
-    backgroundColor: colors.border,
+    backgroundColor: colors.fill,
   },
   caption: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 20,
     paddingTop: 10,
     fontSize: 15,
-    lineHeight: 22,
+    lineHeight: 24,
     color: colors.text,
   },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingTop: 6,
+    paddingLeft: 20,
+    paddingRight: 12,
   },
   confirmRow: {
     flexDirection: 'row',
     gap: 4,
   },
   textButton: {
-    paddingVertical: 8,
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 8,
   },
   deleteText: {
@@ -213,7 +190,44 @@ const styles = StyleSheet.create({
   error: {
     color: colors.error,
     fontSize: 13,
-    paddingHorizontal: 12,
+    paddingHorizontal: 20,
     paddingTop: 4,
+  },
+  overlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 80,
+    paddingBottom: 18,
+    backgroundImage: 'linear-gradient(to bottom, rgba(6, 10, 24, 0), rgba(6, 10, 24, 0.55) 50%, rgba(6, 10, 24, 0.78))',
+  },
+  clock: {
+    fontSize: 52,
+    lineHeight: 58,
+    fontWeight: '200',
+    letterSpacing: -1.5,
+    marginLeft: -4, // 細い数字の余白ぶん、下の文字と左端を揃える
+    fontVariant: ['tabular-nums'],
+    color: '#FFFFFF',
+  },
+  overlayText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+    color: '#FFFFFF',
+  },
+  weather: {
+    alignItems: 'flex-end',
+  },
+  temperature: {
+    fontSize: 20,
+    lineHeight: 28,
+    fontWeight: '300',
+    color: '#FFFFFF',
   },
 });

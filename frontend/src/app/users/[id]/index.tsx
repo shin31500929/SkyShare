@@ -26,7 +26,9 @@ export default function UserProfileScreen() {
 }
 
 function Profile({ userId }: { userId: string }) {
-  const { authorizedRequest } = useAuth();
+  const { state, authorizedRequest, signOut } = useAuth();
+  // プロフィールを読み込めなくてもログアウトできるように、ログイン情報で判定する
+  const isMe = state.status === 'signedIn' && state.user.id === userId;
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [followBusy, setFollowBusy] = useState(false);
@@ -80,7 +82,7 @@ function Profile({ userId }: { userId: string }) {
       {profile ? (
         <View style={styles.card}>
           <View style={styles.topRow}>
-            <Avatar name={profile.display_name || profile.username} size={64} />
+            <Avatar name={profile.display_name || profile.username} size={76} />
             <View style={styles.action}>
               {profile.is_me ? (
                 <View style={styles.myActions}>
@@ -130,7 +132,7 @@ function Profile({ userId }: { userId: string }) {
           {followError ? <Text style={styles.inlineError}>{followError}</Text> : null}
         </View>
       ) : profileError ? null : (
-        <ActivityIndicator color={colors.sky} style={styles.loading} />
+        <ActivityIndicator color={colors.subText} style={styles.loading} />
       )}
 
       {profileError || posts.error ? (
@@ -145,7 +147,16 @@ function Profile({ userId }: { userId: string }) {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <ScreenHeader title={title} />
+      <ScreenHeader
+        title={title}
+        right={
+          isMe ? (
+            <Pressable accessibilityRole="button" onPress={signOut} style={styles.signOut}>
+              <Text style={styles.signOutText}>ログアウト</Text>
+            </Pressable>
+          ) : undefined
+        }
+      />
       <FlatList
         data={profile ? posts.posts : []}
         keyExtractor={(item) => item.id}
@@ -155,11 +166,11 @@ function Profile({ userId }: { userId: string }) {
           profile && posts.loaded ? (
             <Text style={styles.empty}>まだ投稿がありません。</Text>
           ) : profile ? (
-            <ActivityIndicator color={colors.sky} style={styles.loading} />
+            <ActivityIndicator color={colors.subText} style={styles.loading} />
           ) : undefined
         }
         ListFooterComponent={
-          posts.loadingMore ? <ActivityIndicator color={colors.sky} style={styles.loading} /> : undefined
+          posts.loadingMore ? <ActivityIndicator color={colors.subText} style={styles.loading} /> : undefined
         }
         onEndReached={posts.hasMore ? posts.loadMore : undefined}
         onEndReachedThreshold={0.5}
@@ -180,20 +191,16 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 520,
     alignSelf: 'center',
-    padding: 16,
-    paddingBottom: 48,
+    paddingBottom: 64,
   },
   headerArea: {
-    gap: 12,
-    marginBottom: 12,
+    gap: 24,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 16,
   },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 16,
-    gap: 12,
+    gap: 14,
   },
   topRow: {
     flexDirection: 'row',
@@ -208,24 +215,24 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   editButton: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    backgroundColor: colors.surface,
+    minHeight: 44,
+    justifyContent: 'center',
+    borderRadius: 22,
+    paddingHorizontal: 16,
+    backgroundColor: colors.fill,
   },
   editButtonText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.text,
   },
   names: {
     gap: 2,
   },
   displayName: {
-    fontSize: 20,
-    fontWeight: '800',
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: -0.5,
     color: colors.text,
   },
   usernameRow: {
@@ -241,10 +248,10 @@ const styles = StyleSheet.create({
   badge: {
     fontSize: 12,
     color: colors.subText,
-    backgroundColor: colors.background,
+    backgroundColor: colors.fill,
     borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     overflow: 'hidden',
   },
   bio: {
@@ -259,12 +266,12 @@ const styles = StyleSheet.create({
   countLink: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 4,
-    paddingVertical: 4,
+    gap: 5,
+    paddingVertical: 10,
   },
   countNumber: {
-    fontSize: 16,
-    fontWeight: '800',
+    fontSize: 20,
+    fontWeight: '600',
     color: colors.text,
   },
   countLabel: {
@@ -285,12 +292,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   sectionTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.subText,
+    fontSize: 17,
+    fontWeight: '600',
+    color: colors.text,
   },
   separator: {
-    height: 16,
+    height: 36,
   },
   empty: {
     textAlign: 'center',
@@ -300,5 +307,13 @@ const styles = StyleSheet.create({
   },
   loading: {
     marginVertical: 24,
+  },
+  signOut: {
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  signOutText: {
+    fontSize: 14,
+    color: colors.subText,
   },
 });

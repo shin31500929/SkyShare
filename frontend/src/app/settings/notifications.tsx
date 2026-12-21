@@ -1,6 +1,6 @@
 // 通知の設定画面
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError } from '../../features/auth/authApi';
@@ -14,7 +14,9 @@ import {
 import { pushSupported, registerForPush, type PushStatus } from '../../features/notifications/push';
 import { TIME_SLOT_LABELS } from '../../features/posts/skyLabels';
 import { ScreenHeader } from '../../shared/components/ScreenHeader';
+import { Toggle } from '../../shared/components/Toggle';
 import { colors } from '../../shared/theme/colors';
+import { skyGradient } from '../../shared/theme/sky';
 
 export default function NotificationSettingsScreen() {
   return (
@@ -74,7 +76,7 @@ function Settings() {
                 <Text style={styles.label}>時間帯の通知</Text>
                 <Text style={styles.hint}>空を撮るタイミングをお知らせします</Text>
               </View>
-              <Switch
+              <Toggle
                 value={settings.time_slots}
                 onValueChange={toggleTimeSlots}
                 disabled={saving}
@@ -85,9 +87,13 @@ function Settings() {
               {(Object.keys(TIME_SLOT_LABELS) as (keyof typeof TIME_SLOT_LABELS)[]).map((key) => {
                 const slot = TIME_SLOT_LABELS[key];
                 return (
-                  <Text key={key} style={styles.slot}>
-                    {slot.emoji} {slot.label}：{slot.rule}
-                  </Text>
+                  <View key={key} style={styles.slot}>
+                    <View style={[styles.swatch, { backgroundImage: skyGradient(key) }]} />
+                    <View style={styles.flex}>
+                      <Text style={styles.slotLabel}>{slot.label}</Text>
+                      <Text style={styles.hint}>{slot.rule}</Text>
+                    </View>
+                  </View>
                 );
               })}
             </View>
@@ -97,7 +103,7 @@ function Settings() {
             <Text style={styles.hint}>通知をオフにしても、時間帯の中ならいつも通り投稿できます。</Text>
           </View>
         ) : error ? null : (
-          <ActivityIndicator color={colors.sky} style={styles.loading} />
+          <ActivityIndicator color={colors.subText} style={styles.loading} />
         )}
 
         {error ? (
@@ -137,16 +143,11 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 520,
     alignSelf: 'center',
-    padding: 16,
+    padding: 20,
     gap: 12,
   },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 16,
-    gap: 12,
+    gap: 20,
   },
   row: {
     flexDirection: 'row',
@@ -165,21 +166,19 @@ const styles = StyleSheet.create({
   },
   warning: {
     fontSize: 13,
-    lineHeight: 19,
-    color: '#8A5A00',
-    backgroundColor: '#FFF6E5',
-    borderRadius: 10,
-    padding: 10,
+    lineHeight: 20,
+    color: colors.text,
+    backgroundColor: colors.fill,
+    borderRadius: 12,
+    padding: 14,
   },
   slots: {
-    gap: 4,
-    backgroundColor: colors.background,
-    borderRadius: 12,
-    padding: 12,
+    gap: 14,
   },
   slot: {
-    fontSize: 13,
-    color: colors.text,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
   },
   errorBox: {
     backgroundColor: colors.errorBackground,
@@ -192,5 +191,16 @@ const styles = StyleSheet.create({
   },
   loading: {
     marginVertical: 24,
+  },
+  swatch: {
+    width: 44,
+    height: 56,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  slotLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.text,
   },
 });

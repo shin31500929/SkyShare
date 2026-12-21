@@ -2,6 +2,7 @@
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '../../../shared/theme/colors';
+import { upperSkyGradient } from '../../../shared/theme/sky';
 import { formatClock, TIME_SLOT_LABELS } from '../skyLabels';
 import type { TimeSlotStatus, TimeSlotWindow } from '../types';
 
@@ -22,7 +23,7 @@ export function TimeSlotBanner({ status, error, hasLocation }: Props) {
   if (!status) {
     return (
       <View style={[styles.banner, styles.neutral]}>
-        <ActivityIndicator color={colors.sky} />
+        <ActivityIndicator color={colors.subText} />
       </View>
     );
   }
@@ -31,17 +32,17 @@ export function TimeSlotBanner({ status, error, hasLocation }: Props) {
   if (current) {
     const slot = TIME_SLOT_LABELS[current.slot];
     return (
-      <View style={[styles.banner, styles.open]} accessibilityRole="summary">
-        <Text style={styles.title}>
-          {slot.emoji} 今は「{slot.label}」の時間です
+      <View style={[styles.banner, { backgroundImage: upperSkyGradient(current.slot) }]} accessibilityRole="summary">
+        <Text style={[styles.title, styles.onSky]}>
+          今は「{slot.label}」の時間です
         </Text>
-        {current.ends_at ? <Text style={styles.sub}>{formatClock(current.ends_at)} まで投稿できます</Text> : null}
+        {current.ends_at ? <Text style={[styles.sub, styles.onSky]}>{formatClock(current.ends_at)} まで投稿できます</Text> : null}
       </View>
     );
   }
 
   return (
-    <View style={[styles.banner, styles.closed]} accessibilityRole="summary">
+    <View style={[styles.banner, styles.neutral]} accessibilityRole="summary">
       <Text style={styles.title}>今は投稿できる時間ではありません</Text>
       {status.next ? <Text style={styles.sub}>次は {describeNext(status.next)}</Text> : null}
       {!hasLocation ? (
@@ -54,40 +55,34 @@ export function TimeSlotBanner({ status, error, hasLocation }: Props) {
 function describeNext(next: TimeSlotWindow): string {
   const slot = TIME_SLOT_LABELS[next.slot];
   if (next.starts_at && next.ends_at) {
-    return `${slot.emoji} ${slot.label}（${formatClock(next.starts_at)}〜${formatClock(next.ends_at)}）`;
+    return `${slot.label}（${formatClock(next.starts_at)}〜${formatClock(next.ends_at)}）`;
   }
   // 昼・夜は通知が来るまで時刻が分からない
-  return `${slot.emoji} ${slot.label}（${slot.rule}）`;
+  return `${slot.label}（${slot.rule}）`;
 }
 
 const styles = StyleSheet.create({
   banner: {
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: 16,
+    padding: 16,
     gap: 4,
-    borderWidth: 1,
+    overflow: 'hidden',
   },
   neutral: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: colors.fill,
     alignItems: 'flex-start',
   },
-  open: {
-    backgroundColor: '#EAF4FF',
-    borderColor: '#B9D8FA',
-  },
-  closed: {
-    backgroundColor: '#FFF6E5',
-    borderColor: '#F3D9A4',
-  },
   title: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.text,
   },
   sub: {
     fontSize: 13,
     lineHeight: 19,
     color: colors.subText,
+  },
+  onSky: {
+    color: '#FFFFFF',
   },
 });

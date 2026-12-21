@@ -1,6 +1,6 @@
 // Google / X のログインフロー
 // 1. ログイン画面をポップアップ（Web）またはブラウザ（アプリ）で開く
-// 2. 返ってきたIDトークン（Google）または認可コード（X）をバックエンドに送る
+// 2. IDトークン（Google。iOSでは認可コードと交換して受け取る）または認可コード（X）をバックエンドに送る
 // 3. バックエンドがSkyShareのトークンを発行する
 
 import * as AuthSession from 'expo-auth-session';
@@ -16,6 +16,7 @@ import type { OAuthCredential } from './types';
 
 const googleDiscovery: AuthSession.DiscoveryDocument = {
   authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+  tokenEndpoint: 'https://oauth2.googleapis.com/token',
 };
 
 const xDiscovery: AuthSession.DiscoveryDocument = {
@@ -71,13 +72,47 @@ function resultError(result: AuthSession.AuthSessionResult): Error | null {
   return null;
 }
 
+// Web：IDトークンを直接受け取る（implicit）
+// iOS：認可コード＋PKCEで受け取り、アプリ内でIDトークンに交換する（iOSクライアントにシークレットは無い）
+// Android：Googleがブラウザ方式（カスタムスキーム）を廃止しているため未対応
+const googleUsesCode = Platform.OS !== 'web';
+const googleClientId = Platform.select({
+  web: config.googleWebClientId,
+  ios: config.googleIosClientId,
+  default: '',
+});
+
+function googleUnavailableReason(): string | undefined {
+  if (googleClientId !== '') return undefined;
+  switch (Platform.OS) {
+    case 'web':
+      return 'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID が未設定です';
+    case 'ios':
+      return 'EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID が未設定です';
+    default:
+      return 'Android版のGoogleログインは準備中です';
+  }
+}
+
+async function exchangeGoogleCode(code: string, codeVerifier: string, redirectUri: string): Promise<string | undefined> {
+  try {
+    const tokens = await AuthSession.exchangeCodeAsync(
+      { clientId: googleClientId, code, redirectUri, extraParams: { code_verifier: codeVerifier } },
+      googleDiscovery,
+    );
+    return tokens.idToken;
+  } catch (err) {
+    console.warn('Googleの認可コードを交換できませんでした', err);
+    throw new Error('Googleでの認証を完了できませんでした。もう一度お試しください。');
+  }
+}
+
 export function useGoogleLogin(): OAuthLogin {
   const { run, inProgress, error } = useLoginRunner();
   const [nonce, setNonce] = useState<Nonce | null>(null);
 
-  // ネイティブアプリのGoogleログインは別途対応する（Googleがカスタムスキームへのリダイレクトを制限しているため）
-  const isWeb = Platform.OS === 'web';
-  const available = isWeb && config.googleWebClientId !== '';
+  const available = googleClientId !== '';
+  const redirectUri = oauthRedirectUri('google');
 
   useEffect(() => {
     if (!nonce) {
@@ -87,11 +122,11 @@ export function useGoogleLogin(): OAuthLogin {
 
   const [request, , promptAsync] = AuthSession.useAuthRequest(
     {
-      clientId: config.googleWebClientId,
-      redirectUri: oauthRedirectUri('google'),
-      responseType: AuthSession.ResponseType.IdToken,
+      clientId: googleClientId,
+      redirectUri,
+      responseType: googleUsesCode ? AuthSession.ResponseType.Code : AuthSession.ResponseType.IdToken,
       scopes: ['openid', 'profile', 'email'],
-      usePKCE: false,
+      usePKCE: googleUsesCode,
       prompt: AuthSession.Prompt.SelectAccount,
       extraParams: { nonce: nonce?.hashed ?? '' },
     },
@@ -110,20 +145,21 @@ export function useGoogleLogin(): OAuthLogin {
         if (err) throw err;
         if (result.type !== 'success') return null; // キャンセル
 
-        const idToken = result.params.id_token;
+        let idToken: string | undefined = result.params.id_token;
+        if (googleUsesCode) {
+          const code = result.params.code;
+          if (!code || !request.codeVerifier) throw new Error('Googleから認可コードを受け取れませんでした。');
+          idToken = await exchangeGoogleCode(code, request.codeVerifier, redirectUri);
+        }
         if (!idToken) throw new Error('GoogleからIDトークンを受け取れませんでした。');
         return { provider: 'google', id_token: idToken, nonce: nonce.raw };
       }),
-    [run, request, nonce, promptAsync],
+    [run, request, nonce, promptAsync, redirectUri],
   );
 
   return {
     available,
-    unavailableReason: !isWeb
-      ? 'アプリ版のGoogleログインは準備中です'
-      : !available
-        ? 'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID が未設定です'
-        : undefined,
+    unavailableReason: googleUnavailableReason(),
     ready: request !== null,
     inProgress,
     error,
