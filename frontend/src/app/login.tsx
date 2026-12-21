@@ -1,4 +1,5 @@
-import { Redirect } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -6,6 +7,8 @@ import { useAuth } from '../features/auth/AuthProvider';
 import { LoginButton } from '../features/auth/components/LoginButton';
 import { useGoogleLogin, useXLogin } from '../features/auth/useOAuthLogin';
 import { colors } from '../shared/theme/colors';
+import { skyGradient } from '../shared/theme/sky';
+import { resolveTimeSlot } from '../shared/utils/timeSlot';
 
 export default function LoginScreen() {
   const { state } = useAuth();
@@ -20,14 +23,22 @@ export default function LoginScreen() {
   const error = google.error ?? x.error;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
+    <View style={styles.screen}>
+      {/* iOSは画面のオプション、Androidは StatusBar で文字を白にする */}
+      <Stack.Screen options={{ statusBarStyle: 'light' }} />
+      <StatusBar style="light" />
+      {/* 今の時間帯の空。下端が地平線になる */}
+      <SafeAreaView
+        edges={['top', 'left', 'right']}
+        style={[styles.sky, { backgroundImage: skyGradient(resolveTimeSlot(new Date())) }]}
+      >
         <View style={styles.hero}>
-          <Text style={styles.sun}>☀️</Text>
           <Text style={styles.title}>SkyShare</Text>
           <Text style={styles.tagline}>今日の空を、みんなとシェアしよう</Text>
         </View>
+      </SafeAreaView>
 
+      <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.ground}>
         <View style={styles.buttons}>
           <LoginButton
             variant="google"
@@ -55,46 +66,33 @@ export default function LoginScreen() {
           ) : null}
         </View>
 
-        <Text style={styles.footer}>はじめての方も、そのままログインするとアカウントが作成されます。</Text>
-      </View>
-    </SafeAreaView>
+        <Text style={styles.footer}>{'はじめての方も、そのままログインすると\nアカウントが作成されます。'}</Text>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  container: {
-    flex: 1,
+  hero: {
     width: '100%',
     maxWidth: 420,
     alignSelf: 'center',
     paddingHorizontal: 24,
-    paddingVertical: 32,
-    justifyContent: 'center',
-    gap: 40,
-  },
-  hero: {
-    alignItems: 'center',
-    gap: 8,
-  },
-  sun: {
-    fontSize: 56,
+    paddingTop: 40,
+    gap: 10,
   },
   title: {
-    fontSize: 36,
-    fontWeight: '800',
-    color: colors.skyDeep,
-    letterSpacing: 0.5,
+    fontSize: 52,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: -1.8,
   },
   tagline: {
-    fontSize: 15,
-    color: colors.subText,
+    fontSize: 16,
+    color: '#FFFFFF',
   },
   buttons: {
-    gap: 14,
+    gap: 12,
   },
   errorBox: {
     backgroundColor: colors.errorBackground,
@@ -106,8 +104,25 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   footer: {
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 19,
     color: colors.subText,
     textAlign: 'center',
+  },
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  sky: {
+    flex: 1,
+  },
+  ground: {
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
+    paddingHorizontal: 24,
+    paddingTop: 28,
+    paddingBottom: 20,
+    gap: 20,
   },
 });

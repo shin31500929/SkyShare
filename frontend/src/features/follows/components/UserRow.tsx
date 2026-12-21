@@ -10,7 +10,7 @@ interface Props<T extends UserSummary> {
   user: T;
   busy: boolean;
   onToggleFollow: (user: T) => void;
-  /** 名前の横に出す小さな注記（例：フォローされています） */
+  /** ユーザー名の下に出す小さな注記（例：フォローされています） */
   note?: string;
 }
 
@@ -26,15 +26,15 @@ export function UserRow<T extends UserSummary>({ user, busy, onToggleFollow, not
         onPress={() => router.push(`/users/${user.id}`)}
         style={({ pressed }) => [styles.main, pressed && styles.pressed]}
       >
-        <Avatar name={name} size={44} />
+        <Avatar name={name} size={48} />
         <View style={styles.text}>
           <Text style={styles.name} numberOfLines={1}>
             {name}
           </Text>
           <Text style={styles.username} numberOfLines={1}>
             @{user.username}
-            {note ? `・${note}` : ''}
           </Text>
+          {note ? <Text style={styles.note}>{note}</Text> : null}
           {user.bio ? (
             <Text style={styles.bio} numberOfLines={2}>
               {user.bio}
@@ -57,8 +57,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     paddingVertical: 12,
-    paddingHorizontal: 16,
-    backgroundColor: colors.surface,
+    paddingHorizontal: 20,
   },
   main: {
     flex: 1,
@@ -75,11 +74,15 @@ const styles = StyleSheet.create({
   },
   name: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
     color: colors.text,
   },
   username: {
     fontSize: 13,
+    color: colors.subText,
+  },
+  note: {
+    fontSize: 12,
     color: colors.subText,
   },
   bio: {

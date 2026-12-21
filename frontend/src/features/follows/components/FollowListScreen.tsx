@@ -51,17 +51,16 @@ export function FollowListScreen({ userId, kind }: { userId: string; kind: Follo
           list.loaded ? (
             <Text style={styles.empty}>{EMPTY_TEXT[kind]}</Text>
           ) : (
-            <ActivityIndicator color={colors.sky} style={styles.loading} />
+            <ActivityIndicator color={colors.subText} style={styles.loading} />
           )
         }
         ListFooterComponent={
-          list.loadingMore ? <ActivityIndicator color={colors.sky} style={styles.loading} /> : undefined
+          list.loadingMore ? <ActivityIndicator color={colors.subText} style={styles.loading} /> : undefined
         }
         onEndReached={list.hasMore ? list.loadMore : undefined}
         onEndReachedThreshold={0.5}
         refreshControl={<RefreshControl refreshing={list.refreshing && list.loaded} onRefresh={refresh} />}
         contentContainerStyle={styles.list}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
       />
     </SafeAreaView>
   );
@@ -78,10 +77,6 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingVertical: 8,
     paddingBottom: 48,
-  },
-  separator: {
-    height: 1,
-    backgroundColor: colors.border,
   },
   errorBox: {
     backgroundColor: colors.errorBackground,

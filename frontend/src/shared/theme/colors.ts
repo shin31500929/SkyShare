@@ -1,11 +1,15 @@
+// 色は写真と空のグラデーション（sky.ts）に任せ、UIは白と墨色だけにする
 export const colors = {
-  background: '#F4F8FC',
+  background: '#FFFFFF',
   surface: '#FFFFFF',
-  text: '#0F1B2D',
-  subText: '#5B6B80',
-  border: '#D9E2EC',
-  sky: '#3B8EEA',
-  skyDeep: '#1F5FBF',
-  error: '#C62828',
-  errorBackground: '#FDECEA',
+  /** 入力欄や補足の面 */
+  fill: '#F1F3F6',
+  text: '#11151C',
+  subText: '#5F6773',
+  border: '#E3E6EB',
+  /** 主要ボタン */
+  primary: '#11151C',
+  onPrimary: '#FFFFFF',
+  error: '#B3261E',
+  errorBackground: '#FCEEED',
 };

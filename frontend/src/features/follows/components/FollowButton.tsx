@@ -27,7 +27,7 @@ export function FollowButton({ isFollowing, busy = false, onPress, size = 'norma
       ]}
     >
       {busy ? (
-        <ActivityIndicator color={isFollowing ? colors.skyDeep : '#FFFFFF'} size="small" />
+        <ActivityIndicator color={isFollowing ? colors.text : '#FFFFFF'} size="small" />
       ) : (
         <Text style={[styles.text, small && styles.smallText, isFollowing ? styles.followingText : styles.notFollowingText]}>
           {isFollowing ? 'フォロー中' : 'フォローする'}
@@ -39,33 +39,30 @@ export function FollowButton({ isFollowing, busy = false, onPress, size = 'norma
 
 const styles = StyleSheet.create({
   button: {
-    minWidth: 112,
-    height: 36,
-    paddingHorizontal: 16,
-    borderRadius: 18,
+    minWidth: 116,
+    height: 44,
+    paddingHorizontal: 18,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
   },
   small: {
-    minWidth: 96,
-    height: 32,
+    minWidth: 100,
+    height: 36,
     paddingHorizontal: 12,
   },
   notFollowing: {
-    backgroundColor: colors.sky,
-    borderColor: colors.sky,
+    backgroundColor: colors.primary,
   },
   following: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: colors.fill,
   },
   pressed: {
     opacity: 0.8,
   },
   text: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   smallText: {
     fontSize: 13,

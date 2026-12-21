@@ -48,8 +48,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   button: {
-    height: 52,
-    borderRadius: 26,
+    height: 54,
+    borderRadius: 27,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -59,10 +59,10 @@ const styles = StyleSheet.create({
   light: {
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#C9CED6',
   },
   dark: {
-    backgroundColor: '#000000',
+    backgroundColor: colors.primary,
   },
   disabled: {
     opacity: 0.45,

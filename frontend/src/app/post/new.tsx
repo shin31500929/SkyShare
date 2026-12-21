@@ -9,7 +9,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -28,6 +27,8 @@ import {
 } from '../../features/posts/postsApi';
 import type { PickedImage, TimeSlotStatus } from '../../features/posts/types';
 import { CenteredMessage } from '../../shared/components/CenteredMessage';
+import { Icon } from '../../shared/components/Icon';
+import { Toggle } from '../../shared/components/Toggle';
 import { colors } from '../../shared/theme/colors';
 
 type LocationState = { status: 'off' } | { status: 'loading' } | { status: 'ok'; coord: Coordinate } | { status: 'failed' };
@@ -177,7 +178,7 @@ function NewPostForm() {
             </View>
           ) : (
             <View style={styles.pickArea}>
-              <Text style={styles.pickEmoji}>📷</Text>
+              <Icon name="camera" />
               <Text style={styles.pickText}>今の空を撮ってシェアしよう</Text>
               {canUseCamera ? (
                 <Pressable accessibilityRole="button" onPress={() => choose('camera')} style={styles.pickButton}>
@@ -218,7 +219,7 @@ function NewPostForm() {
               <Text style={styles.locationLabel}>位置情報を付ける</Text>
               <Text style={styles.hint}>{locationNote(location, attachLocation)}</Text>
             </View>
-            <Switch value={attachLocation} onValueChange={setAttachLocation} disabled={submitting} />
+            <Toggle value={attachLocation} onValueChange={setAttachLocation} disabled={submitting} />
           </View>
 
           {error ? (
@@ -258,10 +259,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    paddingHorizontal: 16,
+    minHeight: 56,
     backgroundColor: colors.surface,
   },
   title: {
@@ -270,19 +269,20 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   textButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 4,
+    minWidth: 88,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   cancelText: {
     fontSize: 15,
     color: colors.subText,
   },
   submit: {
-    height: 36,
-    minWidth: 92,
-    paddingHorizontal: 16,
-    borderRadius: 18,
-    backgroundColor: colors.sky,
+    height: 40,
+    minWidth: 88,
+    paddingHorizontal: 18,
+    borderRadius: 20,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -301,8 +301,9 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 520,
     alignSelf: 'center',
-    padding: 16,
-    gap: 16,
+    padding: 20,
+    paddingTop: 8,
+    gap: 20,
   },
   previewWrap: {
     borderRadius: 16,
@@ -317,10 +318,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 12,
     bottom: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 16,
-    backgroundColor: 'rgba(15, 27, 45, 0.6)',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 18,
+    borderRadius: 22,
+    backgroundColor: 'rgba(6, 10, 24, 0.72)',
   },
   changeText: {
     color: '#FFFFFF',
@@ -330,27 +332,23 @@ const styles = StyleSheet.create({
   pickArea: {
     aspectRatio: 4 / 5,
     borderRadius: 16,
-    borderWidth: 2,
-    borderStyle: 'dashed',
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.fill,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
+    gap: 14,
     padding: 24,
   },
-  pickEmoji: {
-    fontSize: 48,
-  },
   pickText: {
-    fontSize: 15,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.text,
+    marginBottom: 6,
   },
   pickButton: {
-    height: 44,
-    paddingHorizontal: 24,
-    borderRadius: 22,
-    backgroundColor: colors.sky,
+    height: 48,
+    paddingHorizontal: 28,
+    borderRadius: 24,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -360,29 +358,26 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   pickButtonSecondary: {
-    height: 44,
-    paddingHorizontal: 24,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: colors.sky,
+    height: 48,
+    paddingHorizontal: 28,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pickButtonSecondaryText: {
-    color: colors.sky,
+    color: colors.text,
     fontWeight: '700',
     fontSize: 15,
   },
   hint: {
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 19,
     color: colors.subText,
   },
   field: {
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 12,
+    backgroundColor: colors.fill,
+    borderRadius: 16,
+    padding: 16,
   },
   input: {
     minHeight: 72,
@@ -403,11 +398,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 12,
   },
   locationLabel: {
     fontSize: 15,

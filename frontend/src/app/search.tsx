@@ -1,10 +1,12 @@
 // ユーザー検索画面：ユーザー名や表示名でフォローしたい人を探す
+import { useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { SignedInOnly } from '../features/auth/SignedInOnly';
 import { UserRow } from '../features/follows/components/UserRow';
 import { useUserSearch } from '../features/follows/useUserSearch';
+import { Icon } from '../shared/components/Icon';
 import { ScreenHeader } from '../shared/components/ScreenHeader';
 import { colors } from '../shared/theme/colors';
 
@@ -18,11 +20,12 @@ export default function SearchScreen() {
 
 function UserSearch() {
   const search = useUserSearch();
+  const [focused, setFocused] = useState(false);
 
   const empty = search.normalized === '' ? (
     <Text style={styles.message}>ユーザー名（@sky_lover）や名前で探せます。</Text>
   ) : search.searching ? (
-    <ActivityIndicator color={colors.sky} style={styles.loading} />
+    <ActivityIndicator color={colors.subText} style={styles.loading} />
   ) : search.error ? undefined : (
     <Text style={styles.message}>「{search.normalized}」に一致するユーザーは見つかりませんでした。</Text>
   );
@@ -30,22 +33,26 @@ function UserSearch() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <ScreenHeader title="ユーザーを探す" />
-      <View style={styles.searchBar}>
-        <Text style={styles.icon}>🔍</Text>
-        <TextInput
-          value={search.query}
-          onChangeText={search.setQuery}
-          placeholder="ユーザー名・名前"
-          placeholderTextColor={colors.subText}
-          autoFocus
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="search"
-          clearButtonMode="while-editing"
-          maxLength={50}
-          style={styles.input}
-          accessibilityLabel="ユーザーを検索"
-        />
+      <View style={styles.searchArea}>
+        <View style={[styles.searchBar, focused && styles.searchBarFocused]}>
+          <Icon name="search" color={colors.subText} />
+          <TextInput
+            value={search.query}
+            onChangeText={search.setQuery}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            placeholder="ユーザー名・名前"
+            placeholderTextColor={colors.subText}
+            autoFocus
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            clearButtonMode="while-editing"
+            maxLength={50}
+            style={styles.input}
+            accessibilityLabel="ユーザーを検索"
+          />
+        </View>
       </View>
 
       {search.error ? (
@@ -68,7 +75,6 @@ function UserSearch() {
         ListEmptyComponent={empty}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.list}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
       />
     </SafeAreaView>
   );
@@ -80,25 +86,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   searchBar: {
-    width: '100%',
-    maxWidth: 520,
-    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    margin: 12,
-    paddingHorizontal: 12,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 999,
+    gap: 10,
+    paddingHorizontal: 16,
+    backgroundColor: colors.fill,
+    borderRadius: 26,
+    borderWidth: 2,
+    borderColor: 'transparent',
   },
-  icon: {
-    fontSize: 15,
+  // フォーカスは入力欄の四角い枠ではなく、丸い検索バー全体で示す
+  searchBarFocused: {
+    borderColor: colors.primary,
   },
   input: {
     flex: 1,
-    paddingVertical: 10,
+    height: 48,
+    outlineStyle: 'solid', // Web標準の 'auto' のままだと幅0が効かない
+    outlineWidth: 0,
     fontSize: 16,
     color: colors.text,
   },
@@ -107,10 +112,6 @@ const styles = StyleSheet.create({
     maxWidth: 520,
     alignSelf: 'center',
     paddingBottom: 48,
-  },
-  separator: {
-    height: 1,
-    backgroundColor: colors.border,
   },
   message: {
     textAlign: 'center',
@@ -134,5 +135,12 @@ const styles = StyleSheet.create({
   },
   loading: {
     marginVertical: 24,
+  },
+  searchArea: {
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 8,
   },
 });

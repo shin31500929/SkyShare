@@ -2,14 +2,16 @@
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '../features/auth/AuthProvider';
 import { isTemporaryUsername } from '../features/profile/profileApi';
 import { PostCard } from '../features/posts/components/PostCard';
 import type { PostSource } from '../features/posts/postsApi';
 import { useTimeline } from '../features/posts/useTimeline';
+import { Avatar } from '../shared/components/Avatar';
 import { CenteredMessage } from '../shared/components/CenteredMessage';
+import { Icon } from '../shared/components/Icon';
 import { colors } from '../shared/theme/colors';
 
 export default function HomeScreen() {
@@ -32,7 +34,8 @@ const FEED_TABS: { feed: Feed; label: string }[] = [
 ];
 
 function Timeline() {
-  const { state, signOut } = useAuth();
+  const { state } = useAuth();
+  const insets = useSafeAreaInsets();
   const [feed, setFeed] = useState<Feed>('all');
   const source = useMemo<PostSource>(() => ({ kind: feed }), [feed]);
   const timeline = useTimeline(source);
@@ -75,7 +78,6 @@ function Timeline() {
 
   const empty = timeline.loaded ? (
     <View style={styles.empty}>
-      <Text style={styles.emptyEmoji}>🌤️</Text>
       <Text style={styles.emptyText}>
         {feed === 'following'
           ? 'フォロー中の人の投稿がここに並びます。\n「みんな」や検索から気になる人をフォローしてみましょう。'
@@ -87,12 +89,12 @@ function Timeline() {
           onPress={() => router.push('/search')}
           style={({ pressed }) => [styles.noticeButton, styles.emptyButton, pressed && styles.pressed]}
         >
-          <Text style={styles.noticeButtonText}>🔍 ユーザーを探す</Text>
+          <Text style={styles.noticeButtonText}>ユーザーを探す</Text>
         </Pressable>
       ) : null}
     </View>
   ) : (
-    <ActivityIndicator color={colors.sky} style={styles.loading} />
+    <ActivityIndicator color={colors.subText} style={styles.loading} />
   );
 
   return (
@@ -104,26 +106,17 @@ function Timeline() {
             accessibilityRole="link"
             accessibilityLabel="ユーザーを探す"
             onPress={() => router.push('/search')}
-            style={styles.textButton}
+            style={styles.iconButton}
           >
-            <Text style={styles.searchIcon}>🔍</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={signOut} style={styles.textButton}>
-            <Text style={styles.logoutText}>ログアウト</Text>
+            <Icon name="search" />
           </Pressable>
           <Pressable
             accessibilityRole="link"
+            accessibilityLabel="マイページ"
             onPress={() => router.push(`/users/${user.id}`)}
-            style={styles.textButton}
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
           >
-            <Text style={styles.myPageText}>マイページ</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/post/new')}
-            style={({ pressed }) => [styles.postButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.postButtonText}>＋ 投稿</Text>
+            <Avatar name={user.display_name || user.username} size={32} />
           </Pressable>
         </View>
       </View>
@@ -137,7 +130,7 @@ function Timeline() {
               accessibilityRole="tab"
               accessibilityState={{ selected }}
               onPress={() => setFeed(tab.feed)}
-              style={[styles.tab, selected && styles.tabSelected]}
+              style={styles.tab}
             >
               <Text style={[styles.tabText, selected && styles.tabTextSelected]}>{tab.label}</Text>
             </Pressable>
@@ -152,7 +145,7 @@ function Timeline() {
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         ListFooterComponent={
-          timeline.loadingMore ? <ActivityIndicator color={colors.sky} style={styles.loading} /> : undefined
+          timeline.loadingMore ? <ActivityIndicator color={colors.subText} style={styles.loading} /> : undefined
         }
         onEndReached={timeline.hasMore ? timeline.loadMore : undefined}
         onEndReachedThreshold={0.5}
@@ -160,6 +153,15 @@ function Timeline() {
         contentContainerStyle={styles.list}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
       />
+
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push('/post/new')}
+        style={({ pressed }) => [styles.postButton, { bottom: Math.max(insets.bottom, 20) }, pressed && styles.postPressed]}
+      >
+        <Icon name="plus" color={colors.onPrimary} />
+        <Text style={styles.postButtonText}>空を投稿</Text>
+      </Pressable>
     </SafeAreaView>
   );
 }
@@ -173,71 +175,55 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.surface,
+    paddingLeft: 20,
+    paddingRight: 10,
+    minHeight: 52,
   },
   logo: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: colors.skyDeep,
+    fontSize: 17,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    color: colors.text,
   },
   topBarActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-  },
-  textButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-  },
-  logoutText: {
-    fontSize: 14,
-    color: colors.subText,
-  },
-  myPageText: {
-    fontSize: 14,
-    color: colors.skyDeep,
-    fontWeight: '600',
   },
   tabs: {
     flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    gap: 20,
+    paddingHorizontal: 20,
+    paddingBottom: 10,
   },
   tab: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 3,
-    borderBottomColor: 'transparent',
-  },
-  tabSelected: {
-    borderBottomColor: colors.sky,
-  },
-  tabText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: colors.subText,
-  },
-  tabTextSelected: {
-    color: colors.skyDeep,
-  },
-  postButton: {
-    height: 36,
-    paddingHorizontal: 16,
-    borderRadius: 18,
-    backgroundColor: colors.sky,
-    alignItems: 'center',
+    minHeight: 44,
     justifyContent: 'center',
   },
-  postButtonText: {
-    color: '#FFFFFF',
+  tabText: {
+    fontSize: 26,
     fontWeight: '700',
-    fontSize: 14,
+    letterSpacing: -0.5,
+    color: '#8A919C',
+  },
+  tabTextSelected: {
+    color: colors.text,
+  },
+  postButton: {
+    position: 'absolute',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 52,
+    paddingLeft: 20,
+    paddingRight: 24,
+    borderRadius: 26,
+    backgroundColor: colors.primary,
+  },
+  postButtonText: {
+    color: colors.onPrimary,
+    fontWeight: '600',
+    fontSize: 16,
   },
   pressed: {
     opacity: 0.8,
@@ -246,20 +232,18 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 520,
     alignSelf: 'center',
-    padding: 16,
-    paddingBottom: 48,
+    paddingBottom: 128,
   },
   listHeader: {
     gap: 12,
-    marginBottom: 12,
+    paddingHorizontal: 20,
   },
   notice: {
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 14,
+    backgroundColor: colors.fill,
+    borderRadius: 16,
+    padding: 16,
     gap: 4,
+    marginBottom: 16,
   },
   noticeTitle: {
     fontSize: 15,
@@ -267,23 +251,21 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   noticeText: {
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 21,
     color: colors.subText,
   },
   noticeButton: {
     alignSelf: 'flex-start',
-    marginTop: 6,
-    backgroundColor: colors.sky,
+    marginTop: 8,
+    backgroundColor: colors.primary,
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
   },
   emptyButton: {
     alignSelf: 'center',
     marginTop: 12,
-  },
-  searchIcon: {
-    fontSize: 16,
   },
   noticeButtonText: {
     color: '#FFFFFF',
@@ -294,21 +276,20 @@ const styles = StyleSheet.create({
     backgroundColor: colors.errorBackground,
     borderRadius: 12,
     padding: 12,
+    marginBottom: 16,
   },
   errorText: {
     color: colors.error,
     fontSize: 14,
   },
   separator: {
-    height: 16,
+    height: 36,
   },
   empty: {
     alignItems: 'center',
-    paddingVertical: 64,
+    paddingVertical: 96,
+    paddingHorizontal: 24,
     gap: 12,
-  },
-  emptyEmoji: {
-    fontSize: 48,
   },
   emptyText: {
     textAlign: 'center',
@@ -318,5 +299,14 @@ const styles = StyleSheet.create({
   },
   loading: {
     marginVertical: 24,
+  },
+  iconButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  postPressed: {
+    backgroundColor: '#343B47',
   },
 });

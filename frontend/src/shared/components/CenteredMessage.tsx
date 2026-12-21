@@ -5,7 +5,7 @@ import { colors } from '../theme/colors';
 export function CenteredMessage({ message }: { message?: string }) {
   return (
     <View style={styles.container}>
-      <ActivityIndicator color={colors.sky} />
+      <ActivityIndicator color={colors.subText} />
       {message ? <Text style={styles.text}>{message}</Text> : null}
     </View>
   );
