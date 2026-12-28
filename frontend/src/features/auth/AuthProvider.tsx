@@ -6,10 +6,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ApiError, fetchMe, loginWithOAuth, logout as logoutApi, refreshTokens, request } from './authApi';
 import { unregisterPush } from '../notifications/push';
 import { clearRefreshToken, loadRefreshToken, saveRefreshToken } from './tokenStorage';
-import type { OAuthCredential, TokenPair, User } from './types';
+import type { OAuthCredential, User } from './types';
 
 type AuthState =
-  | { status: 'loading' }
+  /** offline：ログインは保存されているが、サーバーにつながらず復元できていない */
+  | { status: 'loading'; offline?: boolean }
   | { status: 'signedOut' }
   | { status: 'signedIn'; user: User; accessToken: string; isNewUser: boolean };
 
@@ -20,15 +21,24 @@ interface AuthContextValue {
   state: AuthState;
   signIn: (credential: OAuthCredential) => Promise<void>;
   signOut: () => Promise<void>;
+  /** サーバーにつながらなかったとき、ログインの復元をやり直す */
+  retryRestore: () => Promise<void>;
   authorizedRequest: AuthorizedRequest;
   /** プロフィールを編集した後など、ログイン中のユーザー情報を差し替える */
   updateUser: (user: User) => void;
 }
 
+interface Session {
+  accessToken: string;
+  user: User;
+}
+
+const RETRY_INTERVAL_MS = 5000;
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 // リフレッシュトークンは使うたびに入れ替わるため、同時に2回リフレッシュしないよう共有する
-let restoringSession: Promise<{ tokens: TokenPair; user: User } | null> | null = null;
+let restoringSession: Promise<Session | null> | null = null;
 let refreshingAccessToken: Promise<string | null> | null = null;
 
 /**
@@ -43,7 +53,7 @@ async function refreshAccessToken(): Promise<string | null> {
     await saveRefreshToken(tokens.refresh_token);
     return tokens.access_token;
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401) {
+    if (err instanceof ApiError && (err.status === 400 || err.status === 401)) {
       await clearRefreshToken();
       return null;
     }
@@ -51,19 +61,22 @@ async function refreshAccessToken(): Promise<string | null> {
   }
 }
 
-async function restoreSession(): Promise<{ tokens: TokenPair; user: User } | null> {
-  const refreshToken = await loadRefreshToken();
-  if (!refreshToken) return null;
-
+/**
+ * 保存済みのログインを復元する。ログインが無い・無効なら null。
+ * サーバーにつながらないときは例外を投げ、保存済みのログインは消さない（つながったら復元できるように）
+ */
+async function restoreSession(): Promise<Session | null> {
+  const accessToken = await refreshAccessToken();
+  if (!accessToken) return null;
   try {
-    const tokens = await refreshTokens(refreshToken);
-    await saveRefreshToken(tokens.refresh_token);
-    const user = await fetchMe(tokens.access_token);
-    return { tokens, user };
+    return { accessToken, user: await fetchMe(accessToken) };
   } catch (err) {
-    console.warn('セッションを復元できませんでした', err);
-    await clearRefreshToken();
-    return null;
+    // アカウントが無くなっている
+    if (err instanceof ApiError && (err.status === 401 || err.status === 404)) {
+      await clearRefreshToken();
+      return null;
+    }
+    throw err;
   }
 }
 
@@ -74,21 +87,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const accessTokenRef = useRef<string | null>(null);
   accessTokenRef.current = state.status === 'signedIn' ? state.accessToken : null;
 
-  useEffect(() => {
-    let cancelled = false;
-    restoringSession ??= restoreSession();
-    restoringSession.then((session) => {
-      if (cancelled) return;
-      setState(
-        session
-          ? { status: 'signedIn', user: session.user, accessToken: session.tokens.access_token, isNewUser: false }
-          : { status: 'signedOut' },
-      );
-    });
-    return () => {
-      cancelled = true;
-    };
+  // 復元できなかったら offline にして、つながるまで繰り返す
+  const mounted = useRef(true);
+  const restore = useCallback(async () => {
+    const attempt = (restoringSession ??= restoreSession());
+    try {
+      const session = await attempt;
+      if (!mounted.current) return;
+      setState((prev) => {
+        if (prev.status !== 'loading') return prev;
+        return session ? { status: 'signedIn', ...session, isNewUser: false } : { status: 'signedOut' };
+      });
+    } catch (err) {
+      console.warn('サーバーに接続できず、ログインを復元できませんでした', err);
+      if (restoringSession === attempt) restoringSession = null;
+      if (!mounted.current) return;
+      setState((prev) => (prev.status === 'loading' ? { status: 'loading', offline: true } : prev));
+    }
   }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    restore();
+    return () => {
+      mounted.current = false;
+    };
+  }, [restore]);
+
+  const offline = state.status === 'loading' && state.offline === true;
+  useEffect(() => {
+    if (!offline) return;
+    const timer = setInterval(restore, RETRY_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [offline, restore]);
 
   const signIn = useCallback(async (credential: OAuthCredential) => {
     const result = await loginWithOAuth(credential);
@@ -155,8 +186,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ state, signIn, signOut, authorizedRequest, updateUser }),
-    [state, signIn, signOut, authorizedRequest, updateUser],
+    () => ({ state, signIn, signOut, retryRestore: restore, authorizedRequest, updateUser }),
+    [state, signIn, signOut, restore, authorizedRequest, updateUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

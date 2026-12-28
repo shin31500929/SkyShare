@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -76,6 +77,87 @@ func (r *PushDeviceRepository) ListNotifiable(ctx context.Context) ([]*model.Pus
 	if err != nil {
 		return nil, fmt.Errorf("failed to list push devices: %w", err)
 	}
+	return scanPushDevices(rows)
+}
+
+// ListOsusowakeCandidates は、投稿者と相互フォローで、おすそわけ通知をオンにしている人の端末を返す。
+// 同じ枠で2回目以降の投稿なら、続けて届かないように誰も返さない。
+func (r *PushDeviceRepository) ListOsusowakeCandidates(ctx context.Context, postID string) ([]*model.OsusowakeCandidate, error) {
+	rows, err := r.db.Query(ctx, `
+		WITH post AS (
+			SELECT p.user_id
+			FROM posts p
+			WHERE p.id = $1
+			  AND NOT EXISTS (
+			      SELECT 1 FROM posts e
+			      WHERE e.user_id = p.user_id
+			        AND e.time_slot = p.time_slot
+			        AND e.slot_date = p.slot_date
+			        AND (e.created_at, e.id) < (p.created_at, p.id)
+			  )
+		)
+		SELECT d.user_id::text, d.token, d.time_zone, COALESCE(s.quiet_hours, TRUE)
+		FROM post
+		JOIN follows f ON f.following_id = post.user_id
+		JOIN follows back ON back.follower_id = post.user_id AND back.following_id = f.follower_id
+		JOIN push_devices d ON d.user_id = f.follower_id
+		LEFT JOIN notification_settings s ON s.user_id = f.follower_id
+		WHERE COALESCE(s.osusowake, TRUE)
+	`, postID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list osusowake candidates: %w", err)
+	}
+	defer rows.Close()
+
+	var found []*model.OsusowakeCandidate
+	for rows.Next() {
+		c := &model.OsusowakeCandidate{}
+		if err := rows.Scan(&c.UserID, &c.Token, &c.TimeZone, &c.QuietHours); err != nil {
+			return nil, fmt.Errorf("failed to scan osusowake candidate: %w", err)
+		}
+		found = append(found, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list osusowake candidates: %w", err)
+	}
+	return found, nil
+}
+
+// ListMemoryDevices は、1年前の空のお知らせをオンにしていて、from〜to（YYYY-MM-DD）に空を投稿した人の端末を返す
+func (r *PushDeviceRepository) ListMemoryDevices(ctx context.Context, from, to string) ([]*model.MemoryDevice, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT d.user_id::text, d.token, d.time_zone, days.dates
+		FROM (
+			SELECT user_id, array_agg(DISTINCT to_char(slot_date, 'YYYY-MM-DD')) AS dates
+			FROM posts
+			WHERE slot_date BETWEEN $1::date AND $2::date
+			GROUP BY user_id
+		) days
+		JOIN push_devices d ON d.user_id = days.user_id
+		LEFT JOIN notification_settings s ON s.user_id = d.user_id
+		WHERE COALESCE(s.memories, TRUE)
+		ORDER BY d.user_id, d.updated_at DESC
+	`, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list memory devices: %w", err)
+	}
+	defer rows.Close()
+
+	var found []*model.MemoryDevice
+	for rows.Next() {
+		d := &model.MemoryDevice{}
+		if err := rows.Scan(&d.UserID, &d.Token, &d.TimeZone, &d.Dates); err != nil {
+			return nil, fmt.Errorf("failed to scan memory device: %w", err)
+		}
+		found = append(found, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list memory devices: %w", err)
+	}
+	return found, nil
+}
+
+func scanPushDevices(rows pgx.Rows) ([]*model.PushDevice, error) {
 	defer rows.Close()
 
 	var devices []*model.PushDevice

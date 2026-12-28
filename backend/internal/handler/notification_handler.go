@@ -37,7 +37,7 @@ func (h *NotificationHandler) GetSettings(c *gin.Context) {
 		writeNotificationError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, dto.NotificationSettingsResponse{TimeSlots: settings.TimeSlots})
+	c.JSON(http.StatusOK, toNotificationSettingsResponse(settings))
 }
 
 // PATCH /settings/notifications
@@ -53,13 +53,25 @@ func (h *NotificationHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 	settings, err := h.service.UpdateSettings(c.Request.Context(), userID, service.UpdateNotificationSettingsInput{
-		TimeSlots: req.TimeSlots,
+		TimeSlots:  req.TimeSlots,
+		Osusowake:  req.Osusowake,
+		Memories:   req.Memories,
+		QuietHours: req.QuietHours,
 	})
 	if err != nil {
 		writeNotificationError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, dto.NotificationSettingsResponse{TimeSlots: settings.TimeSlots})
+	c.JSON(http.StatusOK, toNotificationSettingsResponse(settings))
+}
+
+func toNotificationSettingsResponse(s model.NotificationSettings) dto.NotificationSettingsResponse {
+	return dto.NotificationSettingsResponse{
+		TimeSlots:  s.TimeSlots,
+		Osusowake:  s.Osusowake,
+		Memories:   s.Memories,
+		QuietHours: s.QuietHours,
+	}
 }
 
 func writeNotificationError(c *gin.Context, err error) {

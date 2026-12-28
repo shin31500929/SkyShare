@@ -9,6 +9,7 @@ import { isTemporaryUsername } from '../features/profile/profileApi';
 import { PostCard } from '../features/posts/components/PostCard';
 import type { PostSource } from '../features/posts/postsApi';
 import { useTimeline } from '../features/posts/useTimeline';
+import { MemoryCard } from '../features/skyDays/components/MemoryCard';
 import { Avatar } from '../shared/components/Avatar';
 import { CenteredMessage } from '../shared/components/CenteredMessage';
 import { Icon } from '../shared/components/Icon';
@@ -68,6 +69,7 @@ function Timeline() {
           </Pressable>
         </View>
       ) : null}
+      <MemoryCard userId={user.id} />
       {timeline.error ? (
         <View style={styles.errorBox} accessibilityRole="alert">
           <Text style={styles.errorText}>{timeline.error}</Text>
@@ -102,6 +104,14 @@ function Timeline() {
       <View style={styles.topBar}>
         <Text style={styles.logo}>SkyShare</Text>
         <View style={styles.topBarActions}>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="同じ空の下マップ"
+            onPress={() => router.push('/map')}
+            style={styles.iconButton}
+          >
+            <Icon name="map" />
+          </Pressable>
           <Pressable
             accessibilityRole="link"
             accessibilityLabel="ユーザーを探す"

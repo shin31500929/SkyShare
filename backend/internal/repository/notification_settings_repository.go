@@ -25,9 +25,9 @@ func NewNotificationSettingsRepository(db *pgxpool.Pool) *NotificationSettingsRe
 func (r *NotificationSettingsRepository) Find(ctx context.Context, userID string) (model.NotificationSettings, error) {
 	settings := model.DefaultNotificationSettings()
 	err := r.db.QueryRow(ctx,
-		`SELECT time_slots FROM notification_settings WHERE user_id = $1`,
+		`SELECT time_slots, osusowake, memories, quiet_hours FROM notification_settings WHERE user_id = $1`,
 		userID,
-	).Scan(&settings.TimeSlots)
+	).Scan(&settings.TimeSlots, &settings.Osusowake, &settings.Memories, &settings.QuietHours)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return settings, fmt.Errorf("failed to find notification settings: %w", err)
 	}
@@ -37,12 +37,15 @@ func (r *NotificationSettingsRepository) Find(ctx context.Context, userID string
 // Save は通知の設定を保存する
 func (r *NotificationSettingsRepository) Save(ctx context.Context, userID string, settings model.NotificationSettings) error {
 	_, err := r.db.Exec(ctx, `
-		INSERT INTO notification_settings (user_id, time_slots)
-		VALUES ($1, $2)
+		INSERT INTO notification_settings (user_id, time_slots, osusowake, memories, quiet_hours)
+		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (user_id) DO UPDATE
 		SET time_slots = EXCLUDED.time_slots,
+		    osusowake = EXCLUDED.osusowake,
+		    memories = EXCLUDED.memories,
+		    quiet_hours = EXCLUDED.quiet_hours,
 		    updated_at = CURRENT_TIMESTAMP
-	`, userID, settings.TimeSlots)
+	`, userID, settings.TimeSlots, settings.Osusowake, settings.Memories, settings.QuietHours)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23503" {

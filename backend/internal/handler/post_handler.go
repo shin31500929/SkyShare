@@ -6,12 +6,15 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"skyshare/internal/handler/dto"
 	"skyshare/internal/middleware"
+	"skyshare/internal/model"
+	"skyshare/internal/repository"
 	"skyshare/internal/service"
 	"skyshare/internal/sky"
 )
@@ -22,7 +25,11 @@ type PostService interface {
 	GetPost(ctx context.Context, id string) (*service.PostView, error)
 	ListPosts(ctx context.Context, userID, cursor string, limit int) (*service.PostPage, error)
 	ListFeed(ctx context.Context, viewerID, cursor string, limit int) (*service.PostPage, error)
+	ListMapPosts(ctx context.Context, bounds repository.MapBounds) ([]service.PostView, error)
 	DeletePost(ctx context.Context, userID, postID string) error
+	ListSkyDays(ctx context.Context, userID, from, to string) ([]service.PostView, error)
+	SetReaction(ctx context.Context, userID, postID, kind string, on bool) ([]model.ReactionSummary, error)
+	ListReactions(ctx context.Context, viewerID string, postIDs []string) (map[string][]model.ReactionSummary, error)
 	CurrentTimeSlot(ctx context.Context, lat, lng *float64, timeZone string) (*service.TimeSlotStatus, error)
 }
 
@@ -94,6 +101,8 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 		Latitude:   req.Latitude,
 		Longitude:  req.Longitude,
 		TimeZone:   req.TimeZone,
+
+		LocationSharing: req.LocationSharing,
 	})
 	if err != nil {
 		writePostError(c, err)
@@ -118,7 +127,12 @@ func (h *PostHandler) GetPost(c *gin.Context) {
 		writePostError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toPostResponse(view, userID))
+	posts, err := h.postResponses(c, []service.PostView{*view}, userID)
+	if err != nil {
+		writePostError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, posts[0])
 }
 
 // GET /posts（全員の新着）
@@ -174,10 +188,12 @@ func (h *PostHandler) list(c *gin.Context, authorID string, feed bool) {
 		return
 	}
 
-	res := dto.PostListResponse{Posts: make([]dto.PostResponse, 0, len(page.Posts))}
-	for i := range page.Posts {
-		res.Posts = append(res.Posts, toPostResponse(&page.Posts[i], viewerID))
+	posts, err := h.postResponses(c, page.Posts, viewerID)
+	if err != nil {
+		writePostError(c, err)
+		return
 	}
+	res := dto.PostListResponse{Posts: posts}
 	if page.NextCursor != "" {
 		res.NextCursor = &page.NextCursor
 	}
@@ -247,7 +263,9 @@ func toPostResponse(view *service.PostView, viewerID string) dto.PostResponse {
 			DisplayName: post.Author.DisplayName,
 			AvatarKey:   post.Author.AvatarKey,
 		},
-		IsMine: isMine,
+		IsMine:    isMine,
+		SkyColor:  optionalString(post.SkyColor),
+		Reactions: []dto.ReactionResponse{},
 	}
 	if isMine && post.HasLocation() {
 		res.Location = &dto.LocationResponse{Latitude: *post.Latitude, Longitude: *post.Longitude}
@@ -260,7 +278,18 @@ func toPostResponse(view *service.PostView, viewerID string) dto.PostResponse {
 		tz := post.TimeZone
 		res.TimeZone = &tz
 	}
+	if post.MapLatitude != nil && post.MapLongitude != nil {
+		res.MapLocation = &dto.MapLocationResponse{
+			Latitude:    *post.MapLatitude,
+			Longitude:   *post.MapLongitude,
+			Approximate: post.LocationSharing != model.LocationExact,
+		}
+	}
 	res.SunriseAt, res.SunsetAt = post.SunriseAt, post.SunsetAt
+	if !isMine {
+		// 日の出・日の入りの秒まで分かると、撮影地を数百mまで絞り込めてしまう
+		res.SunriseAt, res.SunsetAt = toMinute(post.SunriseAt), toMinute(post.SunsetAt)
+	}
 	if post.Weather != nil {
 		res.Weather = &dto.WeatherResponse{
 			Code:         post.Weather.Code,
@@ -269,6 +298,45 @@ func toPostResponse(view *service.PostView, viewerID string) dto.PostResponse {
 		}
 	}
 	return res
+}
+
+func toMinute(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	m := t.Truncate(time.Minute)
+	return &m
+}
+
+// GET /map/posts?min_lat=..&max_lat=..&min_lng=..&max_lng=..
+// 地図の範囲内にある最近1週間の投稿
+func (h *PostHandler) ListMapPosts(c *gin.Context) {
+	viewerID, _ := currentUserID(c)
+
+	var bounds repository.MapBounds
+	for name, dst := range map[string]*float64{
+		"min_lat": &bounds.MinLat, "max_lat": &bounds.MaxLat,
+		"min_lng": &bounds.MinLng, "max_lng": &bounds.MaxLng,
+	} {
+		v, err := optionalFloat(c.Query(name))
+		if err != nil || v == nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid " + name})
+			return
+		}
+		*dst = *v
+	}
+
+	views, err := h.postService.ListMapPosts(c.Request.Context(), bounds)
+	if err != nil {
+		writePostError(c, err)
+		return
+	}
+	posts, err := h.postResponses(c, views, viewerID)
+	if err != nil {
+		writePostError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.MapPostsResponse{Posts: posts})
 }
 
 // GET /time-slots/current?latitude=..&longitude=..&time_zone=Asia/Tokyo

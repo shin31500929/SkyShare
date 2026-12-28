@@ -51,7 +51,7 @@ then creates the post with the returned `object_key`.
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
 | POST | `/uploads/presigned-url` | Bearer | `{"content_type": "image/jpeg", "size_bytes": 123456}` → `{"object_key", "upload_url", "method", "headers", "expires_at"}` (valid 10 min) |
-| POST | `/posts` | Bearer | `{"image_key": "...", "caption": "(optional, ≤500)", "captured_at": "RFC3339", "latitude": 35.6, "longitude": 139.7, "time_zone": "Asia/Tokyo"}` |
+| POST | `/posts` | Bearer | `{"image_key": "...", "caption": "(optional, ≤500)", "captured_at": "RFC3339", "latitude": 35.6, "longitude": 139.7, "time_zone": "Asia/Tokyo", "location_sharing": "approximate"}` |
 | GET | `/posts?limit=20&cursor=...` | Bearer | All posts, newest first → `{"posts": [...], "next_cursor": "..." \| null}` |
 | GET | `/posts?feed=following` | Bearer | Your own posts + posts of users you follow (same paging) |
 | GET | `/posts/:id` | Bearer | One post |
@@ -60,6 +60,41 @@ then creates the post with the returned `object_key`.
 
 Rules: JPEG / PNG / WebP up to 10MB; the upload URL only accepts the declared type and exact size;
 `captured_at` must be within the last 24 hours; exact `location` is returned only to the post's author.
+
+### Map (同じ空の下マップ)
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| GET | `/map/posts?min_lat=..&max_lat=..&min_lng=..&max_lng=..` | Bearer | Posts of the last 7 days inside the bounds, newest first (max 200) → `{"posts": [...]}`. `min_lng` > `max_lng` crosses the antimeridian |
+
+`location_sharing` decides what others see as `map_location` (`{"latitude", "longitude", "approximate"}` or `null`):
+
+- `private` (default when omitted, and for posts made before this feature): not on the map
+- `approximate`: moved within 1 km. The same user posting from the same ~1 km cell always gets the same offset
+  (derived from `JWT_SECRET`), so averaging many posts does not reveal the real place
+- `exact`: the real location
+
+For viewers other than the author, `sunrise_at` / `sunset_at` are cut to the minute, because the seconds would reveal the location.
+
+Apply the new migration to existing databases:
+
+```sh
+psql "$DATABASE_URL" -f backend/migrations/000008_post_map_location.up.sql
+```
+
+### Sky colors, calendar and reactions
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| GET | `/users/:id/sky-days?from=2026-12-01&to=2026-12-31` | Bearer | The newest post per slot for each day that has posts (max 62 days) → `{"days": [{"date", "slots": [{"slot", "post_id", "image_url", "color"}]}]}` |
+| PUT / DELETE | `/posts/:id/reactions/:kind` | Bearer | Add / remove a reaction: `beautiful`, `same_sky`, `healing` or `want_to_go` → `{"reactions": [{"kind", "count", "reacted"}]}` |
+
+When a post is created, the API reads the uploaded image and stores one representative color as `sky_color` (`#RRGGBB`).
+If that fails or takes more than 5 seconds, the post is still created and `sky_color` is `null`.
+
+```sh
+psql "$DATABASE_URL" -f backend/migrations/000010_sky_color_reactions_memories.up.sql
+```
 
 ### Image storage
 
@@ -107,8 +142,8 @@ Posts now include `time_slot`, `slot_date`, `time_zone`, `sunrise_at`, `sunset_a
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
 | GET | `/time-slots/current?latitude=..&longitude=..&time_zone=Asia/Tokyo` | Bearer | `{"current": {slot, date, starts_at, ends_at} \| null, "next": {...}, "sunrise_at", "sunset_at"}`. For day/night not started yet, `starts_at`/`ends_at` are `null` |
-| GET | `/settings/notifications` | Bearer | `{"time_slots": true}` (default on) |
-| PATCH | `/settings/notifications` | Bearer | `{"time_slots": false}` to turn time-slot notifications off |
+| GET | `/settings/notifications` | Bearer | `{"time_slots": true, "osusowake": true, "memories": true, "quiet_hours": true}` (default on) |
+| PATCH | `/settings/notifications` | Bearer | Send only the fields to change, e.g. `{"osusowake": false}` |
 
 ### Push notifications
 
@@ -117,6 +152,17 @@ through the [Expo Push API](https://docs.expo.dev/push-notifications/sending-not
 sunrise/sunset 15 minutes before, day/night at their random time. Each user gets one notification per slot and date
 (recorded in `notification_deliveries`, so several API servers do not double-send). Users who turned `time_slots` off
 get nothing. Tokens that Expo reports as `DeviceNotRegistered` are deleted.
+
+**Osusowake (空のおすそわけ):** when someone posts, up to 3 random mutual followers (both follow each other, `osusowake` on,
+device registered) get a push. Only the author's first post in a time slot triggers it.
+Users with `quiet_hours` on are skipped from 23:00 to 7:00 in their own time zone.
+
+**Memories (1年前の空):** at 8:00 local time, users with `memories` on who posted on the same date last year get a push that
+opens that day in the calendar.
+
+```sh
+psql "$DATABASE_URL" -f backend/migrations/000009_osusowake_notifications.up.sql
+```
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |

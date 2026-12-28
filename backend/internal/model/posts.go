@@ -23,10 +23,24 @@ type Post struct {
 	SunsetAt  *time.Time
 	// 撮影時の天気（取得できなかったら nil）
 	Weather *PostWeather
+	// 写真から取り出した空の色（#RRGGBB。取り出せなかったら空）
+	SkyColor string
+
+	// ほかの人に見せる位置の設定と、地図に出す位置（private なら nil）
+	LocationSharing string // private / approximate / exact
+	MapLatitude     *float64
+	MapLongitude    *float64
 
 	// 投稿者（一覧・取得時にJOINして埋める）
 	Author PostAuthor
 }
+
+// 位置をほかの人にどこまで見せるか
+const (
+	LocationPrivate     = "private"     // 地図に出さない
+	LocationApproximate = "approximate" // 半径1km以内でずらして出す
+	LocationExact       = "exact"       // 撮影した位置をそのまま出す
+)
 
 type PostAuthor struct {
 	ID          string
@@ -38,6 +52,16 @@ type PostAuthor struct {
 // HasLocation は位置情報が付いているか
 func (p *Post) HasLocation() bool {
 	return p.Latitude != nil && p.Longitude != nil
+}
+
+// 空のリアクションの種類
+var ReactionKinds = []string{"beautiful", "same_sky", "healing", "want_to_go"}
+
+// ReactionSummary は1つの投稿に付いた、ある種類のリアクションの数
+type ReactionSummary struct {
+	Kind    string
+	Count   int
+	Reacted bool // 見ている人が付けているか
 }
 
 // PostWeather は撮影地・撮影時刻の天気

@@ -20,10 +20,14 @@ type fakeStore struct {
 	devices   []*model.PushDevice
 	delivered map[string]bool
 	deleted   []string
+	memories  []*model.MemoryDevice
 }
 
 func (f *fakeStore) ListNotifiable(context.Context) ([]*model.PushDevice, error) {
 	return f.devices, nil
+}
+func (f *fakeStore) ListMemoryDevices(context.Context, string, string) ([]*model.MemoryDevice, error) {
+	return f.memories, nil
 }
 func (f *fakeStore) MarkDelivered(_ context.Context, userID, slot, date string) (bool, error) {
 	f.mu.Lock()

@@ -2,7 +2,17 @@
 
 import { ApiError } from '../auth/authApi';
 import type { AuthorizedRequest } from '../auth/AuthProvider';
-import type { CreatePostInput, PickedImage, Post, PostList, TimeSlotStatus, UploadUrl } from './types';
+import type {
+  CreatePostInput,
+  LocationSharing,
+  PickedImage,
+  Post,
+  PostList,
+  Reaction,
+  ReactionKind,
+  TimeSlotStatus,
+  UploadUrl,
+} from './types';
 
 /** 端末のタイムゾーン（IANA名）。取れなければ日本時間 */
 export function deviceTimeZone(): string {
@@ -51,6 +61,19 @@ export function deletePost(req: AuthorizedRequest, id: string): Promise<void> {
   return req<void>(`/posts/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
+/** リアクションを付ける・外す。その投稿の最新の数が返る */
+export async function setReaction(
+  req: AuthorizedRequest,
+  postId: string,
+  kind: ReactionKind,
+  on: boolean,
+): Promise<Reaction[]> {
+  const res = await req<{ reactions: Reaction[] }>(`/posts/${encodeURIComponent(postId)}/reactions/${kind}`, {
+    method: on ? 'PUT' : 'DELETE',
+  });
+  return res.reactions;
+}
+
 function createUploadUrl(req: AuthorizedRequest, contentType: string, sizeBytes: number): Promise<UploadUrl> {
   return req<UploadUrl>('/uploads/presigned-url', {
     method: 'POST',
@@ -93,6 +116,8 @@ export interface PublishParams {
   caption: string;
   capturedAt: Date;
   location: { latitude: number; longitude: number } | null;
+  /** location があるときだけ使う */
+  locationSharing: LocationSharing;
 }
 
 /** 画像をアップロードしてから投稿する */
@@ -116,7 +141,7 @@ export async function publishPost(req: AuthorizedRequest, params: PublishParams)
     caption: params.caption.trim(),
     captured_at: params.capturedAt.toISOString(),
     time_zone: deviceTimeZone(),
-    ...(params.location ?? {}),
+    ...(params.location ? { ...params.location, location_sharing: params.locationSharing } : {}),
   });
 }
 

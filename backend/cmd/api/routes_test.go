@@ -15,6 +15,7 @@ import (
 	"skyshare/internal/middleware"
 	"skyshare/internal/model"
 	"skyshare/internal/oauth"
+	"skyshare/internal/repository"
 	"skyshare/internal/service"
 )
 
@@ -47,7 +48,19 @@ func (stubPostService) ListPosts(context.Context, string, string, int) (*service
 func (stubPostService) ListFeed(context.Context, string, string, int) (*service.PostPage, error) {
 	return &service.PostPage{}, nil
 }
+func (stubPostService) ListMapPosts(context.Context, repository.MapBounds) ([]service.PostView, error) {
+	return nil, nil
+}
 func (stubPostService) DeletePost(context.Context, string, string) error { return nil }
+func (stubPostService) ListSkyDays(context.Context, string, string, string) ([]service.PostView, error) {
+	return nil, nil
+}
+func (stubPostService) SetReaction(context.Context, string, string, string, bool) ([]model.ReactionSummary, error) {
+	return nil, nil
+}
+func (stubPostService) ListReactions(context.Context, string, []string) (map[string][]model.ReactionSummary, error) {
+	return nil, nil
+}
 func (stubPostService) CurrentTimeSlot(context.Context, *float64, *float64, string) (*service.TimeSlotStatus, error) {
 	return &service.TimeSlotStatus{}, nil
 }
@@ -154,6 +167,14 @@ func TestRegisterRoutes(t *testing.T) {
 		{"delete post with valid token", http.MethodDelete, "/posts/" + userID, token, http.StatusNoContent},
 		{"following feed with valid token", http.MethodGet, "/posts?feed=following", token, http.StatusOK},
 		{"unknown feed is rejected", http.MethodGet, "/posts?feed=nearby", token, http.StatusBadRequest},
+		{"map requires authentication", http.MethodGet, "/map/posts?min_lat=35&max_lat=36&min_lng=139&max_lng=140", "", http.StatusUnauthorized},
+		{"map with valid token", http.MethodGet, "/map/posts?min_lat=35&max_lat=36&min_lng=139&max_lng=140", token, http.StatusOK},
+		{"map needs bounds", http.MethodGet, "/map/posts?min_lat=35", token, http.StatusBadRequest},
+		{"sky days require authentication", http.MethodGet, "/users/" + otherID + "/sky-days?from=2026-12-01&to=2026-12-31", "", http.StatusUnauthorized},
+		{"sky days with valid token", http.MethodGet, "/users/" + otherID + "/sky-days?from=2026-12-01&to=2026-12-31", token, http.StatusOK},
+		{"reaction requires authentication", http.MethodPut, "/posts/" + otherID + "/reactions/beautiful", "", http.StatusUnauthorized},
+		{"add reaction with valid token", http.MethodPut, "/posts/" + otherID + "/reactions/beautiful", token, http.StatusOK},
+		{"remove reaction with valid token", http.MethodDelete, "/posts/" + otherID + "/reactions/beautiful", token, http.StatusOK},
 		{"profile requires authentication", http.MethodGet, "/users/" + otherID + "/profile", "", http.StatusUnauthorized},
 		{"profile with valid token", http.MethodGet, "/users/" + otherID + "/profile", token, http.StatusOK},
 		{"follow requires authentication", http.MethodPut, "/users/" + otherID + "/follow", "", http.StatusUnauthorized},

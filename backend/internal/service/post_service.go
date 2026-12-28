@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"skyshare/internal/geo"
 	"skyshare/internal/model"
 	"skyshare/internal/repository"
 	"skyshare/internal/sky"
@@ -30,6 +31,9 @@ const (
 	// 時間帯が終わってから投稿（アップロード）を終えるまでの猶予
 	timeSlotPostGrace = 30 * time.Minute
 	weatherTimeout    = 5 * time.Second
+	// 地図に出す投稿の期間と件数
+	mapPostsMaxAge = 7 * 24 * time.Hour
+	maxMapPosts    = 200
 )
 
 // アップロードできる画像の種類（Content-Type → 拡張子）
@@ -56,6 +60,8 @@ type CreatePostInput struct {
 	Latitude   *float64
 	Longitude  *float64
 	TimeZone   string // 端末のタイムゾーン（IANA名。空なら Asia/Tokyo）
+	// 位置をほかの人にどこまで見せるか（private / approximate / exact。空なら private）
+	LocationSharing string
 }
 
 // PostView は画面表示用の投稿（画像URL付き）
@@ -76,6 +82,13 @@ type PostService struct {
 	now      func() time.Time
 	schedule *sky.Schedule  // nil なら時間帯を判定しない（投稿の時刻を制限しない）
 	weather  weather.Client // nil なら天気を付けない
+	blurrer  *geo.Blurrer   // nil なら approximate を受け付けない
+	notifier PostNotifier   // nil なら知らせない
+}
+
+// PostNotifier は投稿が作られたことを知らせる（待たせない）
+type PostNotifier interface {
+	PostCreated(post *model.Post)
 }
 
 // PostServiceOption は PostService の任意の設定
@@ -89,6 +102,16 @@ func WithTimeSlots(schedule *sky.Schedule) PostServiceOption {
 // WithWeather は投稿に天気を付ける
 func WithWeather(client weather.Client) PostServiceOption {
 	return func(s *PostService) { s.weather = client }
+}
+
+// WithBlurrer は地図に出す位置をぼかせるようにする
+func WithBlurrer(b *geo.Blurrer) PostServiceOption {
+	return func(s *PostService) { s.blurrer = b }
+}
+
+// WithPostNotifier は投稿が作られたら知らせる
+func WithPostNotifier(n PostNotifier) PostServiceOption {
+	return func(s *PostService) { s.notifier = n }
 }
 
 func NewPostService(postRepo PostRepository, store storage.Storage, opts ...PostServiceOption) *PostService {
@@ -229,6 +252,10 @@ func (s *PostService) CreatePost(ctx context.Context, userID string, input Creat
 	if err := validateLocation(input.Latitude, input.Longitude); err != nil {
 		return nil, err
 	}
+	sharing, mapLat, mapLng, err := s.mapLocation(userID, input)
+	if err != nil {
+		return nil, err
+	}
 	tz, tzName, err := loadTimeZone(input.TimeZone)
 	if err != nil {
 		return nil, err
@@ -263,6 +290,10 @@ func (s *PostService) CreatePost(ctx context.Context, userID string, input Creat
 		Latitude:   input.Latitude,
 		Longitude:  input.Longitude,
 		TimeZone:   tzName,
+
+		LocationSharing: sharing,
+		MapLatitude:     mapLat,
+		MapLongitude:    mapLng,
 	}
 	if slot.Current != nil {
 		post.TimeSlot = string(slot.Current.Slot)
@@ -270,13 +301,63 @@ func (s *PostService) CreatePost(ctx context.Context, userID string, input Creat
 		post.SunriseAt = slot.Sunrise
 		post.SunsetAt = slot.Sunset
 	}
+	// 天気と空の色は同時に調べる（どちらも失敗したら付けないだけ）
+	skyColor := make(chan string, 1)
+	go func() { skyColor <- s.extractSkyColor(ctx, imageKey) }()
 	post.Weather = s.fetchWeather(ctx, post)
+	post.SkyColor = <-skyColor
 
 	if err := s.postRepo.Create(ctx, post); err != nil {
 		return nil, fmt.Errorf("could not create post: %w", err)
 	}
+	if s.notifier != nil {
+		s.notifier.PostCreated(post)
+	}
 
 	return s.toView(ctx, post)
+}
+
+// mapLocation は公開範囲の設定から、地図に出す位置を決める
+func (s *PostService) mapLocation(userID string, input CreatePostInput) (sharing string, lat, lng *float64, err error) {
+	switch input.LocationSharing {
+	case "", model.LocationPrivate:
+		return model.LocationPrivate, nil, nil, nil
+	case model.LocationApproximate, model.LocationExact:
+	default:
+		return "", nil, nil, fmt.Errorf("%w: location_sharing must be private, approximate or exact", ErrInvalidInput)
+	}
+	if input.Latitude == nil {
+		return "", nil, nil, fmt.Errorf("%w: location_sharing needs a location", ErrInvalidInput)
+	}
+	outLat, outLng := *input.Latitude, *input.Longitude
+	if input.LocationSharing == model.LocationApproximate {
+		if s.blurrer == nil {
+			return "", nil, nil, errors.New("location blurring is not configured")
+		}
+		outLat, outLng = s.blurrer.Blur(strings.ToLower(userID), outLat, outLng)
+	}
+	return input.LocationSharing, &outLat, &outLng, nil
+}
+
+// ListMapPosts は地図の範囲内にある、最近1週間の投稿を返す
+func (s *PostService) ListMapPosts(ctx context.Context, b repository.MapBounds) ([]PostView, error) {
+	if b.MinLat < -90 || b.MaxLat > 90 || b.MinLat > b.MaxLat ||
+		b.MinLng < -180 || b.MinLng > 180 || b.MaxLng < -180 || b.MaxLng > 180 {
+		return nil, fmt.Errorf("%w: map bounds are out of range", ErrInvalidInput)
+	}
+	posts, err := s.postRepo.ListOnMap(ctx, b, s.now().Add(-mapPostsMaxAge), maxMapPosts)
+	if err != nil {
+		return nil, fmt.Errorf("could not list map posts: %w", err)
+	}
+	views := make([]PostView, 0, len(posts))
+	for _, post := range posts {
+		view, err := s.toView(ctx, post)
+		if err != nil {
+			return nil, err
+		}
+		views = append(views, *view)
+	}
+	return views, nil
 }
 
 // fetchWeather は撮影地・撮影時刻の天気を取る。失敗しても投稿はできるようにする

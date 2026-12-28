@@ -11,3 +11,15 @@ type PushDevice struct {
 	Latitude  *float64
 	Longitude *float64
 }
+
+// OsusowakeCandidate はおすそわけを受け取れる人の端末
+type OsusowakeCandidate struct {
+	PushDevice
+	QuietHours bool // 23時〜7時は送らない設定か
+}
+
+// MemoryDevice は1年前の空を知らせる端末と、その人が空を投稿した日
+type MemoryDevice struct {
+	PushDevice
+	Dates []string // YYYY-MM-DD
+}

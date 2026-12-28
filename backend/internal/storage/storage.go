@@ -5,6 +5,8 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"regexp"
 	"time"
 )
@@ -12,6 +14,7 @@ import (
 var (
 	ErrObjectNotFound = errors.New("object not found")
 	ErrInvalidKey     = errors.New("invalid object key")
+	ErrObjectTooLarge = errors.New("object is too large")
 )
 
 // PresignedUpload はクライアントが画像をアップロードするための情報
@@ -35,6 +38,9 @@ type Storage interface {
 	// Stat はオブジェクトの存在とサイズを返す（無ければ ErrObjectNotFound）
 	Stat(ctx context.Context, key string) (*ObjectInfo, error)
 
+	// Read は画像の中身を返す。maxBytes を超えるものは ErrObjectTooLarge
+	Read(ctx context.Context, key string, maxBytes int64) ([]byte, error)
+
 	// Delete はオブジェクトを削除する（無くてもエラーにしない）
 	Delete(ctx context.Context, key string) error
 
@@ -57,6 +63,17 @@ var contentTypes = map[string]string{
 	"jpg":  "image/jpeg",
 	"png":  "image/png",
 	"webp": "image/webp",
+}
+
+func readLimited(r io.Reader, maxBytes int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read object: %w", err)
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, ErrObjectTooLarge
+	}
+	return data, nil
 }
 
 // ContentTypeOfKey はキーの拡張子からContent-Typeを返す

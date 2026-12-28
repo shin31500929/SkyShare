@@ -16,7 +16,10 @@ type NotificationSettingsRepository interface {
 
 // UpdateNotificationSettingsInput は nil の項目を変更しない
 type UpdateNotificationSettingsInput struct {
-	TimeSlots *bool
+	TimeSlots  *bool
+	Osusowake  *bool
+	Memories   *bool
+	QuietHours *bool
 }
 
 type NotificationService struct {
@@ -39,10 +42,22 @@ func (s *NotificationService) UpdateSettings(ctx context.Context, userID string,
 	if err != nil {
 		return settings, err
 	}
-	if input.TimeSlots == nil {
+	if input == (UpdateNotificationSettingsInput{}) {
 		return settings, fmt.Errorf("%w: nothing to update", ErrInvalidInput)
 	}
-	settings.TimeSlots = *input.TimeSlots
+	for _, field := range []struct {
+		input   *bool
+		setting *bool
+	}{
+		{input.TimeSlots, &settings.TimeSlots},
+		{input.Osusowake, &settings.Osusowake},
+		{input.Memories, &settings.Memories},
+		{input.QuietHours, &settings.QuietHours},
+	} {
+		if field.input != nil {
+			*field.setting = *field.input
+		}
+	}
 	if err := s.repo.Save(ctx, userID, settings); err != nil {
 		return settings, fmt.Errorf("could not save notification settings: %w", err)
 	}

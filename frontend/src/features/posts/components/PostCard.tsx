@@ -7,6 +7,7 @@ import { colors } from '../../../shared/theme/colors';
 import { formatPostTime } from '../../../shared/utils/formatTime';
 import { formatClock, TIME_SLOT_LABELS, weatherLabel } from '../skyLabels';
 import type { Post } from '../types';
+import { ReactionBar } from './ReactionBar';
 
 interface Props {
   post: Post;
@@ -69,9 +70,11 @@ export function PostCard({ post, onDelete, linkToAuthor = true }: Props) {
 
       {post.caption ? <Text style={styles.caption}>{post.caption}</Text> : null}
 
+      <ReactionBar post={post} />
+
       {post.is_mine && onDelete ? (
         <View style={styles.actions}>
-          {post.location ? <Text style={styles.meta}>位置情報つき（あなたにだけ表示）</Text> : <View />}
+          {post.location ? <Text style={styles.meta}>{ownLocationNote(post)}</Text> : <View />}
           {deleting ? (
             <ActivityIndicator color={colors.error} />
           ) : confirming ? (
@@ -94,6 +97,12 @@ export function PostCard({ post, onDelete, linkToAuthor = true }: Props) {
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
   );
+}
+
+/** 自分の投稿に、位置がほかの人にどう見えているかを添える */
+function ownLocationNote(post: Post): string {
+  if (!post.map_location) return '位置情報つき（あなたにだけ表示）';
+  return post.map_location.approximate ? '地図に公開中（約1kmぼかし）' : '地図に公開中（正確な位置）';
 }
 
 /** 写真の下端に重ねる、撮影時刻・時間帯・天気 */

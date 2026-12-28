@@ -16,6 +16,14 @@ const UPPER_SKY: Record<TimeSlot, [string, string]> = {
   night: ['#060A18', '#2C3A63'],
 };
 
+/** 写真から色を取り出せなかったときに使う、その時間帯らしい色 */
+export const SLOT_COLORS: Record<TimeSlot, string> = {
+  morning: '#EFA38D',
+  day: '#5B9FDC',
+  evening: '#E06C5A',
+  night: '#141E3D',
+};
+
 export function skyGradient(slot: TimeSlot): string {
   return `linear-gradient(to bottom, ${SKY[slot].join(', ')})`;
 }
