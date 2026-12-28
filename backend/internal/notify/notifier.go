@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -22,6 +23,8 @@ const (
 // DeviceStore は通知先の端末と送信記録
 type DeviceStore interface {
 	ListNotifiable(ctx context.Context) ([]*model.PushDevice, error)
+	// ListMemoryDevices は、1年前の空を知らせる端末のうち from〜to に投稿した人のものを返す
+	ListMemoryDevices(ctx context.Context, from, to string) ([]*model.MemoryDevice, error)
 	MarkDelivered(ctx context.Context, userID, slot, slotDate string) (bool, error)
 	DeleteTokens(ctx context.Context, tokens []string) error
 	DeleteDeliveriesBefore(ctx context.Context, before time.Time) error
@@ -69,11 +72,19 @@ func (n *Notifier) Run(ctx context.Context) {
 	}
 }
 
-// Tick は (from, to] に始まった時間帯を通知する
+// Tick は (from, to] に始まった時間帯と、1年前の空を通知する
 func (n *Notifier) Tick(ctx context.Context, from, to time.Time) error {
+	// 片方の準備に失敗しても、もう片方は送る
+	messages, slotErr := n.slotMessages(ctx, from, to)
+	memories, memoryErr := n.memoryMessages(ctx, from, to)
+	return errors.Join(slotErr, memoryErr, n.send(ctx, append(messages, memories...)))
+}
+
+// slotMessages は (from, to] に始まった時間帯の通知を作る
+func (n *Notifier) slotMessages(ctx context.Context, from, to time.Time) ([]Message, error) {
 	devices, err := n.store.ListNotifiable(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// ユーザーごとにまとめる（先頭が最後に更新された端末）
@@ -106,7 +117,7 @@ func (n *Notifier) Tick(ctx context.Context, from, to time.Time) error {
 			}
 			first, err := n.store.MarkDelivered(ctx, userID, string(w.Slot), w.Date)
 			if err != nil {
-				return err
+				return messages, err
 			}
 			if !first {
 				continue // 別のサーバーがもう送った
@@ -117,6 +128,10 @@ func (n *Notifier) Tick(ctx context.Context, from, to time.Time) error {
 		}
 	}
 
+	return messages, nil
+}
+
+func (n *Notifier) send(ctx context.Context, messages []Message) error {
 	if len(messages) == 0 {
 		return nil
 	}

@@ -22,6 +22,7 @@ import (
 
 	"skyshare/internal/auth"
 	"skyshare/internal/database"
+	"skyshare/internal/geo"
 	"skyshare/internal/handler"
 	"skyshare/internal/middleware"
 	"skyshare/internal/notify"
@@ -138,14 +139,10 @@ func run() error {
 		log.Println("Weather is disabled (WEATHER_PROVIDER=off)")
 	}
 
-	postRepository := repository.NewPostRepository(pool)
-	postService := service.NewPostService(postRepository, imageStorage, postOptions...)
-	postHandler := handler.NewPostHandler(postService)
+	// 地図に出す位置をずらすための鍵（変えると、同じ場所のずれ方も変わる）
+	postOptions = append(postOptions, service.WithBlurrer(geo.NewBlurrer(deriveKey(jwtSecret, "skyshare map locations"))))
 
-	notificationService := service.NewNotificationService(repository.NewNotificationSettingsRepository(pool))
-	notificationHandler := handler.NewNotificationHandler(notificationService)
-
-	// プッシュ通知：端末の登録と、時間帯の始まりに通知を送る処理
+	// プッシュ通知：端末の登録と、時間帯の始まり・おすそわけの通知
 	pushDeviceRepository := repository.NewPushDeviceRepository(pool)
 	pushDeviceHandler := handler.NewPushDeviceHandler(service.NewPushDeviceService(pushDeviceRepository))
 	if pushNotificationsEnabled() {
@@ -155,10 +152,18 @@ func run() error {
 			nil,
 		)
 		go notify.NewNotifier(pushDeviceRepository, sender, schedule).Run(ctx)
+		postOptions = append(postOptions, service.WithPostNotifier(notify.NewOsusowake(pushDeviceRepository, sender)))
 		log.Println("Push notifications are enabled")
 	} else {
 		log.Println("Push notifications are disabled (PUSH_NOTIFICATIONS=off)")
 	}
+
+	postRepository := repository.NewPostRepository(pool)
+	postService := service.NewPostService(postRepository, imageStorage, postOptions...)
+	postHandler := handler.NewPostHandler(postService)
+
+	notificationService := service.NewNotificationService(repository.NewNotificationSettingsRepository(pool))
+	notificationHandler := handler.NewNotificationHandler(notificationService)
 
 	followRepository := repository.NewFollowRepository(pool)
 	followService := service.NewFollowService(followRepository)
@@ -310,8 +315,12 @@ func registerRoutes(router *gin.Engine, h routeHandlers) {
 	authenticated.POST("/posts", h.post.CreatePost)
 	authenticated.GET("/posts", h.post.ListPosts)
 	authenticated.GET("/posts/:id", h.post.GetPost)
+	authenticated.GET("/map/posts", h.post.ListMapPosts)
 	authenticated.DELETE("/posts/:id", h.post.DeletePost)
 	authenticated.GET("/users/:id/posts", h.post.ListUserPosts)
+	authenticated.GET("/users/:id/sky-days", h.post.ListSkyDays)
+	authenticated.PUT("/posts/:id/reactions/:kind", h.post.AddReaction)
+	authenticated.DELETE("/posts/:id/reactions/:kind", h.post.RemoveReaction)
 
 	// Time slots / notification settings
 	authenticated.GET("/time-slots/current", h.post.CurrentTimeSlot)
@@ -488,9 +497,14 @@ func timeSlotScheduleFromEnv(jwtSecret string) *sky.Schedule {
 	if secret := strings.TrimSpace(os.Getenv("TIME_SLOT_SECRET")); secret != "" {
 		return sky.NewSchedule([]byte(secret))
 	}
+	return sky.NewSchedule(deriveKey(jwtSecret, "skyshare time slots"))
+}
+
+// deriveKey は JWT_SECRET から用途ごとの鍵を作る
+func deriveKey(jwtSecret, purpose string) []byte {
 	mac := hmac.New(sha256.New, []byte(jwtSecret))
-	mac.Write([]byte("skyshare time slots"))
-	return sky.NewSchedule(mac.Sum(nil))
+	mac.Write([]byte(purpose))
+	return mac.Sum(nil)
 }
 
 // WEATHER_PROVIDER=open-meteo（既定）/ off

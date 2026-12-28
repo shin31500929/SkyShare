@@ -25,13 +25,19 @@ import {
   publishPost,
   toPostErrorMessage,
 } from '../../features/posts/postsApi';
-import type { PickedImage, TimeSlotStatus } from '../../features/posts/types';
+import type { LocationSharing, PickedImage, TimeSlotStatus } from '../../features/posts/types';
 import { CenteredMessage } from '../../shared/components/CenteredMessage';
 import { Icon } from '../../shared/components/Icon';
 import { Toggle } from '../../shared/components/Toggle';
 import { colors } from '../../shared/theme/colors';
 
 type LocationState = { status: 'off' } | { status: 'loading' } | { status: 'ok'; coord: Coordinate } | { status: 'failed' };
+
+const SHARING_OPTIONS: { value: LocationSharing; label: string; note: string }[] = [
+  { value: 'approximate', label: 'だいたい', note: '地図には、約1km以内でずらした位置が出ます' },
+  { value: 'exact', label: '正確', note: '地図に正確な位置が出ます。自宅の近くでは避けてください' },
+  { value: 'private', label: '出さない', note: '地図には出ません。正確な位置はあなたにだけ表示されます' },
+];
 
 export default function NewPostScreen() {
   const { state } = useAuth();
@@ -60,6 +66,7 @@ function NewPostForm() {
   const [caption, setCaption] = useState('');
   const [attachLocation, setAttachLocation] = useState(true);
   const [location, setLocation] = useState<LocationState>({ status: 'off' });
+  const [locationSharing, setLocationSharing] = useState<LocationSharing>('approximate');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -131,6 +138,7 @@ function NewPostForm() {
         caption,
         capturedAt,
         location: attachLocation && location.status === 'ok' ? location.coord : null,
+        locationSharing,
       });
       goBack();
     } catch (err) {
@@ -222,6 +230,30 @@ function NewPostForm() {
             <Toggle value={attachLocation} onValueChange={setAttachLocation} disabled={submitting} />
           </View>
 
+          {attachLocation && location.status !== 'failed' ? (
+            <View style={styles.sharing}>
+              <Text style={styles.locationLabel}>地図での公開</Text>
+              <View style={styles.sharingOptions} accessibilityRole="radiogroup">
+                {SHARING_OPTIONS.map((option) => {
+                  const selected = option.value === locationSharing;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      disabled={submitting}
+                      onPress={() => setLocationSharing(option.value)}
+                      style={[styles.sharingOption, selected && styles.sharingOptionSelected]}
+                    >
+                      <Text style={[styles.sharingText, selected && styles.sharingTextSelected]}>{option.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text style={styles.hint}>{SHARING_OPTIONS.find((o) => o.value === locationSharing)?.note}</Text>
+            </View>
+          ) : null}
+
           {error ? (
             <View style={styles.errorBox} accessibilityRole="alert">
               <Text style={styles.errorText}>{error}</Text>
@@ -239,7 +271,7 @@ function locationNote(location: LocationState, attach: boolean): string {
     case 'loading':
       return '現在地を取得しています…';
     case 'ok':
-      return '現在地から日の出・日の入りと天気を調べます（正確な位置はあなたにだけ表示されます）';
+      return '現在地から日の出・日の入りと天気を調べます';
     case 'failed':
       return '現在地を取得できませんでした（位置情報なしで投稿されます）';
     default:
@@ -304,6 +336,32 @@ const styles = StyleSheet.create({
     padding: 20,
     paddingTop: 8,
     gap: 20,
+  },
+  sharing: {
+    gap: 10,
+  },
+  sharingOptions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  sharingOption: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 22,
+    backgroundColor: colors.fill,
+  },
+  sharingOptionSelected: {
+    backgroundColor: colors.primary,
+  },
+  sharingText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  sharingTextSelected: {
+    color: colors.onPrimary,
   },
   previewWrap: {
     borderRadius: 16,

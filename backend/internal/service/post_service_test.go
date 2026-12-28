@@ -23,6 +23,7 @@ const (
 
 type fakeStorage struct {
 	objects map[string]int64
+	images  map[string][]byte
 	deleted []string
 }
 
@@ -36,6 +37,13 @@ func (f *fakeStorage) Stat(_ context.Context, key string) (*storage.ObjectInfo, 
 	}
 	return &storage.ObjectInfo{Size: size}, nil
 }
+func (f *fakeStorage) Read(_ context.Context, key string, _ int64) ([]byte, error) {
+	data, ok := f.images[key]
+	if !ok {
+		return nil, storage.ErrObjectNotFound
+	}
+	return data, nil
+}
 func (f *fakeStorage) Delete(_ context.Context, key string) error {
 	f.deleted = append(f.deleted, key)
 	return nil
@@ -48,6 +56,8 @@ type fakePostRepo struct {
 	created   *model.Post
 	listed    repository.PostListFilter
 	listPosts []*model.Post
+	mapBounds repository.MapBounds
+	mapSince  time.Time
 	deleteRes struct {
 		key     string
 		deleted bool
@@ -70,6 +80,17 @@ func (f *fakePostRepo) List(_ context.Context, filter repository.PostListFilter)
 		return f.listPosts[:filter.Limit], nil
 	}
 	return f.listPosts, nil
+}
+func (f *fakePostRepo) ListOnMap(_ context.Context, b repository.MapBounds, since time.Time, _ int) ([]*model.Post, error) {
+	f.mapBounds, f.mapSince = b, since
+	return f.listPosts, nil
+}
+func (f *fakePostRepo) ListSkyDays(context.Context, string, string, string) ([]*model.Post, error) {
+	return f.listPosts, nil
+}
+func (f *fakePostRepo) SetReaction(context.Context, string, string, string, bool) error { return nil }
+func (f *fakePostRepo) ListReactions(context.Context, []string, string) (map[string][]model.ReactionSummary, error) {
+	return nil, nil
 }
 func (f *fakePostRepo) DeleteOwned(_ context.Context, id, userID string) (string, bool, error) {
 	return f.deleteRes.key, f.deleteRes.deleted, f.deleteRes.err

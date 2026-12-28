@@ -22,3 +22,15 @@ export async function getCurrentLocation(): Promise<Coordinate | null> {
     return null;
   }
 }
+
+/** 位置情報が許可済みなら、最後に分かっている位置（通知の時刻や地図の初期位置用）。新しく許可は求めない */
+export async function lastKnownLocation(): Promise<Coordinate | null> {
+  try {
+    const permission = await Location.getForegroundPermissionsAsync();
+    if (!permission.granted) return null;
+    const position = await Location.getLastKnownPositionAsync();
+    return position ? { latitude: position.coords.latitude, longitude: position.coords.longitude } : null;
+  } catch {
+    return null;
+  }
+}

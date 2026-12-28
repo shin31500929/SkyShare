@@ -426,7 +426,7 @@ func TestNotificationSettings_PostgreSQLIntegration(t *testing.T) {
 		return rec.Code, res
 	}
 
-	if code, res := call(http.MethodGet, ""); code != http.StatusOK || !res.TimeSlots {
+	if code, res := call(http.MethodGet, ""); code != http.StatusOK || !res.TimeSlots || !res.Osusowake {
 		t.Fatalf("default should be on: %d %+v", code, res)
 	}
 	if code, res := call(http.MethodPatch, `{"time_slots":false}`); code != http.StatusOK || res.TimeSlots {
@@ -434,6 +434,9 @@ func TestNotificationSettings_PostgreSQLIntegration(t *testing.T) {
 	}
 	if code, res := call(http.MethodGet, ""); code != http.StatusOK || res.TimeSlots {
 		t.Fatalf("should stay off: %d %+v", code, res)
+	}
+	if code, res := call(http.MethodPatch, `{"osusowake":false}`); code != http.StatusOK || res.Osusowake || res.TimeSlots {
+		t.Fatalf("turning osusowake off should not change time slots: %d %+v", code, res)
 	}
 	if code, _ := call(http.MethodPatch, `{}`); code != http.StatusBadRequest {
 		t.Fatalf("empty update should be 400, got %d", code)

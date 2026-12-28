@@ -9,6 +9,7 @@ import { SignedInOnly } from '../../features/auth/SignedInOnly';
 import {
   getNotificationSettings,
   updateNotificationSettings,
+  wantsPush,
   type NotificationSettings,
 } from '../../features/notifications/notificationsApi';
 import { pushSupported, registerForPush, type PushStatus } from '../../features/notifications/push';
@@ -38,23 +39,23 @@ function Settings() {
       .then((loaded) => {
         setSettings(loaded);
         // この端末に届く状態か確認する（許可はまだ求めない）
-        if (loaded.time_slots && pushSupported) {
+        if (wantsPush(loaded) && pushSupported) {
           registerForPush(authorizedRequest, false).then(setPushStatus);
         }
       })
       .catch((err) => setError(toMessage(err, '設定を読み込めませんでした')));
   }, [authorizedRequest]);
 
-  const toggleTimeSlots = async (value: boolean) => {
+  const toggle = async (key: keyof NotificationSettings, value: boolean) => {
     if (!settings) return;
     const previous = settings;
-    setSettings({ ...settings, time_slots: value }); // 先に表示を切り替える
+    setSettings({ ...settings, [key]: value }); // 先に表示を切り替える
     setSaving(true);
     setError(null);
     try {
-      setSettings(await updateNotificationSettings(authorizedRequest, { time_slots: value }));
+      setSettings(await updateNotificationSettings(authorizedRequest, { [key]: value }));
       // オンにしたら、この端末で通知を受け取れるようにする（ここで通知の許可を聞く）
-      if (value && pushSupported) {
+      if (value && key !== 'quiet_hours' && pushSupported) {
         setPushStatus(await registerForPush(authorizedRequest, true));
       }
     } catch (err) {
@@ -78,7 +79,7 @@ function Settings() {
               </View>
               <Toggle
                 value={settings.time_slots}
-                onValueChange={toggleTimeSlots}
+                onValueChange={(value) => toggle('time_slots', value)}
                 disabled={saving}
                 accessibilityLabel="時間帯の通知"
               />
@@ -97,10 +98,24 @@ function Settings() {
                 );
               })}
             </View>
-            {pushStatus && pushStatus !== 'registered' && (settings.time_slots || pushStatus === 'unsupported') ? (
+            {EXTRA_SETTINGS.filter(({ key }) => key !== 'quiet_hours' || settings.osusowake).map(({ key, label, hint }) => (
+              <View key={key} style={styles.row}>
+                <View style={styles.flex}>
+                  <Text style={styles.label}>{label}</Text>
+                  <Text style={styles.hint}>{hint}</Text>
+                </View>
+                <Toggle
+                  value={settings[key]}
+                  onValueChange={(value) => toggle(key, value)}
+                  disabled={saving}
+                  accessibilityLabel={label}
+                />
+              </View>
+            ))}
+            {pushStatus && pushStatus !== 'registered' && (wantsPush(settings) || pushStatus === 'unsupported') ? (
               <Text style={styles.warning}>{PUSH_STATUS_TEXT[pushStatus]}</Text>
             ) : null}
-            <Text style={styles.hint}>通知をオフにしても、時間帯の中ならいつも通り投稿できます。</Text>
+            <Text style={styles.hint}>時間帯の通知をオフにしても、時間帯の中ならいつも通り投稿できます。</Text>
           </View>
         ) : error ? null : (
           <ActivityIndicator color={colors.subText} style={styles.loading} />
@@ -115,6 +130,16 @@ function Settings() {
     </SafeAreaView>
   );
 }
+
+const EXTRA_SETTINGS: { key: 'osusowake' | 'quiet_hours' | 'memories'; label: string; hint: string }[] = [
+  {
+    key: 'osusowake',
+    label: '空のおすそわけ',
+    hint: '相互フォローの人が空を投稿すると、ときどき（ランダムで）お知らせします',
+  },
+  { key: 'quiet_hours', label: '深夜のおすそわけを控える', hint: '23時〜7時はおすそわけのお知らせを届けません' },
+  { key: 'memories', label: '1年前の空', hint: '去年の同じ日に空を撮っていたら、朝8時にお知らせします' },
+];
 
 const PUSH_STATUS_TEXT: Record<Exclude<PushStatus, 'registered'>, string> = {
   unsupported: 'Web版には通知が届きません。スマホのアプリで同じアカウントにログインすると受け取れます。',

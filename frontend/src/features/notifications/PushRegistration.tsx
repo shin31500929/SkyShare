@@ -1,10 +1,10 @@
-// ログイン中は通知の登録を保ち、通知をタップしたら投稿画面を開く
+// ログイン中は通知の登録を保ち、通知をタップしたら関係する画面を開く
 import * as Notifications from 'expo-notifications';
 import { router, type Href } from 'expo-router';
 import { useEffect } from 'react';
 
 import { useAuth } from '../auth/AuthProvider';
-import { getNotificationSettings } from './notificationsApi';
+import { getNotificationSettings, wantsPush } from './notificationsApi';
 import { pushSupported, registerForPush, urlFromNotification } from './push';
 
 export function PushRegistration() {
@@ -15,11 +15,11 @@ export function PushRegistration() {
   useEffect(() => {
     if (!pushSupported || !userId) return;
     getNotificationSettings(authorizedRequest)
-      .then((settings) => (settings.time_slots ? registerForPush(authorizedRequest, true) : null))
+      .then((settings) => (wantsPush(settings) ? registerForPush(authorizedRequest, true) : null))
       .catch((err) => console.warn('通知の設定を確認できませんでした', err));
   }, [authorizedRequest, userId]);
 
-  // 通知をタップして開いたら、投稿画面へ
+  // 通知をタップして開いたら、サーバーが指定した画面へ（時間帯→投稿画面、おすそわけ→投稿者）
   const lastResponse = pushSupported ? Notifications.useLastNotificationResponse() : null;
   useEffect(() => {
     const url = urlFromNotification(lastResponse ?? null);

@@ -172,6 +172,19 @@ func (s *LocalStorage) Stat(_ context.Context, key string) (*ObjectInfo, error) 
 	return &ObjectInfo{Size: info.Size()}, nil
 }
 
+func (s *LocalStorage) Read(_ context.Context, key string, maxBytes int64) ([]byte, error) {
+	p, err := s.FilePath(key)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readLimited(f, maxBytes)
+}
+
 func (s *LocalStorage) Delete(_ context.Context, key string) error {
 	p, err := s.path(key)
 	if err != nil {

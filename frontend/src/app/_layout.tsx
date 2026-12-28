@@ -4,6 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 
 import { AuthProvider } from '../features/auth/AuthProvider';
+import { OfflineNotice } from '../features/auth/OfflineNotice';
 import { PushRegistration } from '../features/notifications/PushRegistration';
 import { CenteredMessage } from '../shared/components/CenteredMessage';
 
@@ -21,6 +22,7 @@ export default function RootLayout() {
       <StatusBar style="dark" />
       <PushRegistration />
       <Stack screenOptions={{ headerShown: false }} />
+      <OfflineNotice />
     </AuthProvider>
   );
 }

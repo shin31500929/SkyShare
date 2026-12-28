@@ -105,6 +105,25 @@ func (s *R2Storage) Stat(ctx context.Context, key string) (*ObjectInfo, error) {
 	return &ObjectInfo{Size: aws.ToInt64(out.ContentLength)}, nil
 }
 
+func (s *R2Storage) Read(ctx context.Context, key string, maxBytes int64) ([]byte, error) {
+	if !ValidKey(key) {
+		return nil, ErrInvalidKey
+	}
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		var apiErr smithy.APIError
+		if errors.As(err, &apiErr) && apiErr.ErrorCode() == "NoSuchKey" {
+			return nil, ErrObjectNotFound
+		}
+		return nil, fmt.Errorf("failed to get object: %w", err)
+	}
+	defer out.Body.Close()
+	return readLimited(out.Body, maxBytes)
+}
+
 func (s *R2Storage) Delete(ctx context.Context, key string) error {
 	if !ValidKey(key) {
 		return ErrInvalidKey

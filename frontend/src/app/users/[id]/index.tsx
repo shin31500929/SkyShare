@@ -12,6 +12,8 @@ import type { UserProfile } from '../../../features/follows/types';
 import { PostCard } from '../../../features/posts/components/PostCard';
 import type { PostSource } from '../../../features/posts/postsApi';
 import { useTimeline } from '../../../features/posts/useTimeline';
+import { DayGrid } from '../../../features/skyDays/components/DayGrid';
+import { listSkyDays, skyToday, toDateString, type SkySlot } from '../../../features/skyDays/skyDaysApi';
 import { Avatar } from '../../../shared/components/Avatar';
 import { ScreenHeader } from '../../../shared/components/ScreenHeader';
 import { colors } from '../../../shared/theme/colors';
@@ -31,6 +33,7 @@ function Profile({ userId }: { userId: string }) {
   const isMe = state.status === 'signedIn' && state.user.id === userId;
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [today, setToday] = useState<SkySlot[]>([]);
   const [followBusy, setFollowBusy] = useState(false);
   const [followError, setFollowError] = useState<string | null>(null);
 
@@ -47,10 +50,28 @@ function Profile({ userId }: { userId: string }) {
     }
   }, [authorizedRequest, userId]);
 
+  // 今日の4枠。読み込めなくても、プロフィールと投稿は表示する
+  const loadToday = useCallback(async () => {
+    const date = toDateString(skyToday());
+    try {
+      const days = await listSkyDays(authorizedRequest, userId, date, date);
+      setToday(days[0]?.slots ?? []);
+    } catch (err) {
+      console.warn('今日の空を読み込めませんでした', err);
+    }
+  }, [authorizedRequest, userId]);
+
   const refreshAll = useCallback(() => {
     loadProfile();
+    loadToday();
     refreshPosts();
-  }, [loadProfile, refreshPosts]);
+  }, [loadProfile, loadToday, refreshPosts]);
+
+  const removePost = async (id: string) => {
+    const message = await posts.remove(id);
+    if (!message) loadToday();
+    return message;
+  };
 
   // 画面に戻ってくるたびに（一覧でフォローを変えた後など）最新を読み込む
   useFocusEffect(
@@ -141,6 +162,24 @@ function Profile({ userId }: { userId: string }) {
         </View>
       ) : null}
 
+      {profile ? (
+        <View style={styles.today}>
+          <View style={styles.todayHeader}>
+            <Text style={styles.sectionTitle}>今日の空</Text>
+            <Link href={`/users/${profile.id}/calendar`} asChild>
+              <Pressable accessibilityRole="link" style={styles.editButton}>
+                <Text style={styles.editButtonText}>空カレンダー</Text>
+              </Pressable>
+            </Link>
+          </View>
+          {today.length > 0 || profile.is_me ? (
+            <DayGrid slots={today} />
+          ) : (
+            <Text style={styles.todayEmpty}>今日の空はまだありません。</Text>
+          )}
+        </View>
+      ) : null}
+
       {profile ? <Text style={styles.sectionTitle}>投稿</Text> : null}
     </View>
   );
@@ -160,7 +199,7 @@ function Profile({ userId }: { userId: string }) {
       <FlatList
         data={profile ? posts.posts : []}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <PostCard post={item} onDelete={posts.remove} linkToAuthor={false} />}
+        renderItem={({ item }) => <PostCard post={item} onDelete={removePost} linkToAuthor={false} />}
         ListHeaderComponent={header}
         ListEmptyComponent={
           profile && posts.loaded ? (
@@ -295,6 +334,18 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '600',
     color: colors.text,
+  },
+  today: {
+    gap: 12,
+  },
+  todayHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  todayEmpty: {
+    fontSize: 14,
+    color: colors.subText,
   },
   separator: {
     height: 36,

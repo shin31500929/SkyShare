@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { colors } from '../theme/colors';
 
 interface Props {
-  name: 'search' | 'plus' | 'back' | 'camera';
+  name: 'search' | 'plus' | 'back' | 'camera' | 'map';
   color?: string;
 }
 
@@ -26,6 +26,12 @@ export function Icon({ name, color = colors.text }: Props) {
         </>
       ) : null}
       {name === 'back' ? <View style={[styles.chevron, outline]} /> : null}
+      {name === 'map' ? (
+        <>
+          <View style={[styles.pin, outline]} />
+          <View style={[styles.pinDot, line]} />
+        </>
+      ) : null}
       {name === 'camera' ? (
         <>
           <View style={[styles.cameraTop, line]} />
@@ -61,6 +67,19 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1.8,
     transform: [{ rotate: '45deg' }],
   },
+  // 右下だけ角を残した円を45度回して、しずく形のピンにする
+  pin: {
+    position: 'absolute',
+    left: 3,
+    top: 1,
+    width: 14,
+    height: 14,
+    borderWidth: 1.8,
+    borderRadius: 7,
+    borderBottomRightRadius: 1,
+    transform: [{ rotate: '45deg' }],
+  },
+  pinDot: { position: 'absolute', left: 8, top: 6, width: 4, height: 4, borderRadius: 2 },
   cameraTop: { position: 'absolute', left: 7, top: 2.5, width: 6, height: 2, borderRadius: 1 },
   cameraBody: { position: 'absolute', left: 1, top: 4, width: 18, height: 13, borderRadius: 3.5, borderWidth: 1.6 },
   cameraLens: { position: 'absolute', left: 6.5, top: 7, width: 7, height: 7, borderRadius: 3.5, borderWidth: 1.6 },

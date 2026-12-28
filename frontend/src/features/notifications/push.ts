@@ -2,17 +2,19 @@
 // （Webには届かない。スマホの開発ビルド／本番ビルドで使う）
 
 import Constants from 'expo-constants';
-import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import type { AuthorizedRequest } from '../auth/AuthProvider';
+import { lastKnownLocation } from '../posts/currentLocation';
 import { deviceTimeZone } from '../posts/postsApi';
 
 export const pushSupported = Platform.OS === 'ios' || Platform.OS === 'android';
 
-/** サーバーから送る時間帯の通知のAndroidチャンネル（backend の notify と合わせる） */
+/** サーバーから送る通知のAndroidチャンネル（backend の notify と合わせる） */
 const TIME_SLOT_CHANNEL = 'time-slots';
+const OSUSOWAKE_CHANNEL = 'osusowake';
+const MEMORIES_CHANNEL = 'memories';
 
 export type PushStatus =
   | 'registered' // この端末に通知が届く
@@ -42,18 +44,6 @@ function easProjectId(): string | undefined {
   return extra?.eas?.projectId ?? Constants.easConfig?.projectId;
 }
 
-/** 位置情報が許可済みなら、最後に分かっている位置（日の出・日の入りの通知用）。新しく許可は求めない */
-async function lastKnownLocation(): Promise<{ latitude: number; longitude: number } | null> {
-  try {
-    const permission = await Location.getForegroundPermissionsAsync();
-    if (!permission.granted) return null;
-    const position = await Location.getLastKnownPositionAsync();
-    return position ? { latitude: position.coords.latitude, longitude: position.coords.longitude } : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * 通知を受け取れるようにする。askPermission が false なら、まだ許可を聞いていないときは何もしない
  */
@@ -65,6 +55,14 @@ export async function registerForPush(req: AuthorizedRequest, askPermission: boo
       await Notifications.setNotificationChannelAsync(TIME_SLOT_CHANNEL, {
         name: '空を撮る時間のお知らせ',
         importance: Notifications.AndroidImportance.HIGH,
+      });
+      await Notifications.setNotificationChannelAsync(OSUSOWAKE_CHANNEL, {
+        name: '空のおすそわけ',
+        importance: Notifications.AndroidImportance.DEFAULT,
+      });
+      await Notifications.setNotificationChannelAsync(MEMORIES_CHANNEL, {
+        name: '1年前の空',
+        importance: Notifications.AndroidImportance.DEFAULT,
       });
     }
 
